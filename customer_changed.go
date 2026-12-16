@@ -35,7 +35,7 @@ func updateFromCustomer[T any](ctx context.Context, id string) error {
 	request := &chargebee.CustomerRetrieveRequest{Id: id}
 	request.SetContext(ctx)
 	response, err := From(ctx).Client().Customer.Retrieve(request)
-	if apiErr, ok := errors.AsType[*chargebee.Error](err); ok && apiErr.APIErrorCode == "resource_not_found" {
+	if isNotFound(err) {
 		return nil // It was deleted since, which has its own event.
 	}
 	if err != nil {

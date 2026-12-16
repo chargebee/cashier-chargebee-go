@@ -66,6 +66,10 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"message":"down","type":"operation_failed","api_error_code":"internal_error","http_status_code":500}`)
 		return
 	}
+	if r.URL.Path == "/api/v2/portal_sessions" {
+		io.WriteString(w, `{"portal_session":{"access_url":"https://acme-test.chargebee.com/portal/access/abc"}}`)
+		return
+	}
 	io.WriteString(w, `{"customer":`+f.customer+`}`)
 }
 

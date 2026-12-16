@@ -45,7 +45,7 @@ func SyncCustomer(ctx context.Context, m Model) (*chargebee.Customer, error) {
 	request.SetContext(ctx)
 
 	response, err := From(ctx).Client().Customer.Update(*m.billable().ChargebeeID, request)
-	if apiErr, ok := errors.AsType[*chargebee.Error](err); ok && apiErr.APIErrorCode == "resource_not_found" {
+	if isNotFound(err) {
 		return nil, fmt.Errorf("%w: %w", ErrCustomerNotFound, err)
 	}
 	if err != nil {
