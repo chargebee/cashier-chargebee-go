@@ -102,8 +102,9 @@ func TestOtherAndInvalidEventsChangeNothing(t *testing.T) {
 	user := createUser(t, client, "cb_ada")
 
 	for body, status := range map[string]int{
-		strings.Replace(customerDeleted, "customer_deleted", "customer_changed", 1): http.StatusOK,
+		strings.Replace(customerDeleted, "customer_deleted", "customer_created", 1): http.StatusOK,
 		strings.Replace(customerDeleted, `"v2"`, `"v1"`, 1):                         http.StatusBadRequest,
+		`{"event_type":"customer_changed","content":{}}`:                            http.StatusBadRequest,
 		`{"event_type":"customer_deleted","content":{}}`:                            http.StatusBadRequest,
 		`{"event_type":"customer_deleted","content":{"customer":{}}}`:               http.StatusBadRequest,
 	} {

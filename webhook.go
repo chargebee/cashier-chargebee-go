@@ -50,14 +50,19 @@ func (c *Cashier) handleWebhook(r *web.Request) *web.Response {
 		return web.Abort(http.StatusBadRequest)
 	}
 
-	if eventType == chargebee.EventTypeCustomerDeleted {
-		var e webhook.CustomerDeletedEvent
+	handlers := map[chargebee.EventType]func(ctx context.Context, customerID string) error{
+		chargebee.EventTypeCustomerChanged: c.updateFromCustomer,
+		chargebee.EventTypeCustomerDeleted: c.unlinkCustomer,
+	}
+	if handle, ok := handlers[eventType]; ok {
+		// Both events have the customer in the same place.
+		var e webhook.CustomerChangedEvent
 		if err := json.Unmarshal(body, &e); err != nil || e.Content == nil || e.Content.Customer == nil || e.Content.Customer.Id == "" {
-			slog.WarnContext(r, "Rejected a customer_deleted webhook without a customer.", "event", e.Id, "error", err)
+			slog.WarnContext(r, "Rejected a Chargebee webhook without a customer.", "type", eventType, "event", e.Id, "error", err)
 
 			return web.Abort(http.StatusBadRequest)
 		}
-		if err := c.unlinkCustomer(r, e.Content.Customer.Id); err != nil {
+		if err := handle(r, e.Content.Customer.Id); err != nil {
 			return web.Fail(err)
 		}
 	}

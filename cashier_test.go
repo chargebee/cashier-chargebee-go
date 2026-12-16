@@ -43,6 +43,7 @@ func (u *User) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
 type fakeChargebee struct {
 	mu       sync.Mutex
 	status   int
+	customer string
 	requests []*http.Request
 	forms    []url.Values
 }
@@ -65,13 +66,13 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"message":"down","type":"operation_failed","api_error_code":"internal_error","http_status_code":500}`)
 		return
 	}
-	io.WriteString(w, `{"customer":{"id":"cb_123","email":"ada@example.com"}}`)
+	io.WriteString(w, `{"customer":`+f.customer+`}`)
 }
 
 func newApp(t testing.TB, with ...laraveltest.Option) (*laraveltest.Client, *fakeChargebee) {
 	t.Helper()
 
-	fake := &fakeChargebee{status: http.StatusOK}
+	fake := &fakeChargebee{status: http.StatusOK, customer: `{"id":"cb_123","email":"ada@example.com"}`}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	// The SDK builds the host as <site>.<domain>.

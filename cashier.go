@@ -2,7 +2,9 @@
 //
 // Install it with your billable model in bootstrap/app.go, and every model
 // created with model.Create is also created as a customer in Chargebee. When
-// the customer is deleted in Chargebee, its webhook clears the model's chargebee_id:
+// the customer is deleted in Chargebee, its webhook clears the model's
+// chargebee_id. A model that implements [CustomerReceiver] also takes changes
+// made to its customer there:
 //
 //	Packages: []laravel.Package{cashier.New[models.User]()},
 package cashier
@@ -57,11 +59,12 @@ type WebhookConfig struct {
 // Cashier talks to Chargebee for an application. Install it with
 // [laravel.Options.Packages], and retrieve it with [From].
 type Cashier struct {
-	configure      []func(cfg *Config)
-	onCreated      laravel.Listener
-	unlinkCustomer func(ctx context.Context, id string) error
-	client         *chargebee.Client
-	config         Config
+	configure          []func(cfg *Config)
+	onCreated          laravel.Listener
+	unlinkCustomer     func(ctx context.Context, id string) error
+	updateFromCustomer func(ctx context.Context, id string) error
+	client             *chargebee.Client
+	config             Config
 }
 
 // New returns the package for the billable model T, which embeds [Billable]
@@ -72,9 +75,10 @@ func New[T any, PT interface {
 	Model
 }](configure ...func(cfg *Config)) *Cashier {
 	return &Cashier{
-		configure:      configure,
-		onCreated:      laravel.ListenQueued(queueCreateCustomer[T]),
-		unlinkCustomer: unlinkCustomer[T],
+		configure:          configure,
+		onCreated:          laravel.ListenQueued(queueCreateCustomer[T]),
+		unlinkCustomer:     unlinkCustomer[T],
+		updateFromCustomer: updateFromCustomer[T],
 	}
 }
 

@@ -2,7 +2,8 @@
 
 The [Laravel for Go](https://laravel.com/go) counterpart of
 [cashier-chargebee](https://github.com/chargebee/cashier-chargebee). It creates a
-customer in Chargebee for each new user, and clears the user's `chargebee_id` when that customer is deleted in Chargebee.
+customer in Chargebee for each new user, clears the user's `chargebee_id` when that customer is deleted in Chargebee, and can
+copy changes between the two.
 
 Needs Go 1.27 and `go.laravel.com` v0.3.0 (Laravel for Go is in beta).
 
@@ -81,7 +82,8 @@ automatically.
 ## Webhooks
 
 When a customer is deleted in Chargebee, the `customer_deleted` webhook clears the `chargebee_id` of their user, as
-Cashier for PHP does. The user stays. The package adds the route, `POST /chargebee/webhook`.
+Cashier for PHP does. The user stays. The `customer_changed` webhook can [update the user](#changes-made-in-chargebee).
+The package adds the route, `POST /chargebee/webhook`.
 
 Choose a username and password, and set them in `.env`. Every webhook gets a `401` until you do:
 
@@ -126,7 +128,29 @@ In Chargebee, go to **Settings > Configure Chargebee > API Keys and Webhooks > W
 - **URL:** `https://your-app.com/chargebee/webhook`
 - **Basic authentication:** the same username and password
 - **API version:** V2
-- **Events:** `customer_deleted`, and any others that you handle
+- **Events:** `customer_deleted`, `customer_changed`, and any others that you handle
+
+### Changes made in Chargebee
+
+To update users when their customer changes in Chargebee, add a method to your model that returns the columns to update.
+Without it, those changes are ignored:
+
+```go
+var _ cashier.CustomerReceiver = (*User)(nil)
+
+func (u *User) FromChargebeeCustomer(customer *chargebee.Customer) db.Values {
+	values := db.Values{"name": customer.FirstName}
+	if customer.Email != "" {
+		values["email"] = strings.ToLower(customer.Email)
+	}
+	return values
+}
+```
+
+- If users log in with their email, anyone who can edit customers in Chargebee can change that login. Leave `email` out
+  to prevent it.
+- The package retrieves the customer from Chargebee for each event, because events may arrive late or out of order.
+- If another user already has the email, and the column is unique, nothing is updated and a warning is logged.
 
 ### Handling other events
 
