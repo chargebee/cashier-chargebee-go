@@ -79,6 +79,30 @@ automatically.
 - Billing addresses aren't synced. Use the SDK's `Customer.UpdateBillingInfo`.
 - It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`, or their customer was deleted.
 
+## Billing portal
+
+Users can manage their payment methods, invoices, and subscriptions in Chargebee's self-serve portal.
+
+First, let the API open the portal. It's a setting of each Chargebee site, so do this for your test and live sites:
+
+1. In Chargebee, go to **Settings > Configure Chargebee > Customer Facing Essentials > Checkout and Self Serve Portal >
+   Portal**.
+2. Turn on **Allow access to customer portal via API**, and save.
+
+Then create a link, and redirect the user to it:
+
+```go
+link, err := cashier.BillingPortalURL(ctx, &user, "https://your-app.com/dashboard")
+```
+
+Users return to the URL you pass when they log out of the portal. The link logs them in, works once, and expires after an
+hour, so create one for each visit and don't store it.
+
+| Error | Cause |
+| --- | --- |
+| `Customer portal access via API is disabled` (`portal_access_disabled_for_api`) | The setting above is off for the site in `CHARGEBEE_SITE`. |
+| `cashier.ErrCustomerNotFound` | The user has no `chargebee_id`, or their customer was deleted. |
+
 ## Webhooks
 
 When a customer is deleted in Chargebee, the `customer_deleted` webhook clears the `chargebee_id` of their user, as
