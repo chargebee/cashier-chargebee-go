@@ -57,6 +57,10 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(f.status)
+	if f.status == http.StatusNotFound {
+		io.WriteString(w, `{"message":"not found","type":"invalid_request","api_error_code":"resource_not_found","http_status_code":404}`)
+		return
+	}
 	if f.status != http.StatusOK {
 		io.WriteString(w, `{"message":"down","type":"operation_failed","api_error_code":"internal_error","http_status_code":500}`)
 		return
