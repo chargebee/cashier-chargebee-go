@@ -60,6 +60,24 @@ customer, err := cashier.CreateAsCustomer(ctx, &user)
 
 It returns `cashier.ErrCustomerAlreadyCreated` if the user already has a `chargebee_id`.
 
+## Updating customers
+
+After a user's details change, send them to Chargebee:
+
+```go
+if err := model.Update(ctx, &user, db.Values{"name": name, "email": email}); err != nil {
+	return err
+}
+customer, err := cashier.SyncCustomer(ctx, &user)
+```
+
+It sends the name, email, phone, company, locale, and metadata that `ChargebeeCustomer` returns. Nothing syncs
+automatically.
+
+- Empty fields keep their value in Chargebee, except that a user with only a first or last name clears the other one.
+- Billing addresses aren't synced. Use the SDK's `Customer.UpdateBillingInfo`.
+- It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`, or their customer was deleted.
+
 ## Webhooks
 
 When a customer is deleted in Chargebee, the `customer_deleted` webhook clears the `chargebee_id` of their user, as

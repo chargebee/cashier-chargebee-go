@@ -38,7 +38,7 @@ func (b *Billable) billable() *Billable {
 // describes its customer.
 type Model interface {
 	// ChargebeeCustomer returns the details that the model's customer is
-	// created with.
+	// created with, and that [SyncCustomer] updates.
 	ChargebeeCustomer() *chargebee.CustomerCreateRequest
 
 	billable() *Billable
