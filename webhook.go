@@ -29,13 +29,13 @@ type WebhookReceived struct {
 // event again when the answer isn't a 2xx, so only events that a retry could
 // fix, or that are misconfigured, get an error.
 func (c *Cashier) handleWebhook(r *web.Request) *web.Response {
-	if c.webhook.Username == "" || c.webhook.Password == "" {
+	if c.config.Webhook.Username == "" || c.config.Webhook.Password == "" {
 		slog.WarnContext(r, "Rejected a Chargebee webhook: set CASHIER_WEBHOOK_USERNAME and CASHIER_WEBHOOK_PASSWORD.")
 
 		return web.Abort(http.StatusUnauthorized)
 	}
 	username, password, _ := r.BasicAuth()
-	if !equal(username, c.webhook.Username) || !equal(password, c.webhook.Password) {
+	if !equal(username, c.config.Webhook.Username) || !equal(password, c.config.Webhook.Password) {
 		return web.Abort(http.StatusUnauthorized)
 	}
 
