@@ -72,12 +72,45 @@ CASHIER_WEBHOOK_USERNAME=chargebee
 CASHIER_WEBHOOK_PASSWORD=a-long-random-password
 ```
 
-Then, in Chargebee, go to **Settings > Configure Chargebee > API Keys and Webhooks > Webhooks** and add a webhook:
+### In development
 
-- URL: `https://your-app.com/chargebee/webhook`. In development, use a tunnel's URL, such as ngrok's.
-- Basic authentication: the same username and password.
-- API version: V2.
-- Events: Customer Deleted. Add any others that your own listeners handle.
+Chargebee can't reach `localhost`, so the [Chargebee CLI](https://www.chargebee.com/docs/cli/listen) forwards your test
+site's events to you. Install version 1.5.7 or later, with `npm install -g @chargebee/cli`, and set your site's region in
+`.env`: `us`, `eu`, or `au`.
+
+```ini
+CHARGEBEE_REGION=us
+```
+
+With your application running, start forwarding in another terminal:
+
+```shell
+laravel cashier:listen-webhook
+```
+
+This runs `chargebee listen --forward-to http://localhost:8000/chargebee/webhook` for the site in `.env`, and sends the
+webhook's username and password with each event. The address comes from `APP_URL`. You don't need a webhook in Chargebee.
+
+| Flag | Purpose |
+| --- | --- |
+| `--forward-to` | Another URL to forward to |
+| `--events` | Forward only these events, such as `customer_deleted,payment_failed` |
+
+| Problem | Cause |
+| --- | --- |
+| "Ready!", but no events arrive | `CHARGEBEE_REGION` is wrong. The CLI doesn't report it. |
+| `→ 401` | The CLI is older than 1.5.7, so it sends no login, or the application started before you changed `.env`. |
+
+### In production
+
+In Chargebee, go to **Settings > Configure Chargebee > API Keys and Webhooks > Webhooks**, and add a webhook:
+
+- **URL:** `https://your-app.com/chargebee/webhook`
+- **Basic authentication:** the same username and password
+- **API version:** V2
+- **Events:** `customer_deleted`, and any others that you handle
+
+### Handling other events
 
 The package dispatches `cashier.WebhookReceived` for every webhook, after handling it. Listen for it in
 `listeners/listeners.go` to handle other events, or to do more when a customer is deleted:
@@ -114,6 +147,7 @@ response, err := cashier.From(ctx).Client().Customer.Retrieve(request)
 | `CHARGEBEE_API_KEY` | | Your site's API key |
 | `CHARGEBEE_DOMAIN` | `chargebee.com` | Another API domain, such as a fake server's |
 | `CHARGEBEE_PROTOCOL` | `https` | Used only with `CHARGEBEE_DOMAIN` |
+| `CHARGEBEE_REGION` | | Your site's region, for `cashier:listen-webhook`: `us`, `eu`, or `au` |
 | `CASHIER_WEBHOOK_USERNAME` | | The webhook's basic auth username |
 | `CASHIER_WEBHOOK_PASSWORD` | | The webhook's basic auth password |
 | `CASHIER_PATH` | `chargebee` | The prefix of the webhook's URL |

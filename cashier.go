@@ -26,6 +26,9 @@ type Config struct {
 	Site string
 	// APIKey is the site's full-access API key. CHARGEBEE_API_KEY sets it.
 	APIKey string
+	// Region is where the site's data is hosted: us, eu, or au. Only
+	// cashier:listen-webhook uses it. CHARGEBEE_REGION sets it.
+	Region string
 	// Domain replaces chargebee.com in API URLs, for a Chargebee development
 	// environment or a fake server. CHARGEBEE_DOMAIN sets it.
 	Domain string
@@ -58,7 +61,7 @@ type Cashier struct {
 	onCreated      laravel.Listener
 	unlinkCustomer func(ctx context.Context, id string) error
 	client         *chargebee.Client
-	webhook        WebhookConfig
+	config         Config
 }
 
 // New returns the package for the billable model T, which embeds [Billable]
@@ -81,6 +84,7 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 	cfg := Config{
 		Site:     env.String("CHARGEBEE_SITE", ""),
 		APIKey:   env.String("CHARGEBEE_API_KEY", ""),
+		Region:   env.String("CHARGEBEE_REGION", ""),
 		Domain:   env.String("CHARGEBEE_DOMAIN", ""),
 		Protocol: env.String("CHARGEBEE_PROTOCOL", "https"),
 		Table:    "users",
@@ -106,11 +110,12 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 		Protocol:        cfg.Protocol,
 	})
 
-	c.webhook = cfg.Webhook
+	c.config = cfg
 
 	app.Services(c)
 	app.Migrations(addChargebeeID(cfg.Table))
 	app.Listeners(c.onCreated)
+	app.Commands(&listenWebhook{cashier: c})
 	app.Bare(func(route *routing.Router, _ *config.Config) {
 		// A customer with many subscriptions has more fields than the default limit.
 		route.Post("/"+strings.Trim(cfg.Path, "/")+"/webhook", c.handleWebhook).
