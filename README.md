@@ -130,8 +130,13 @@ To cancel a subscription at the end of its term, or of its trial:
 err := cashier.CancelSubscription(ctx, &subscription)
 ```
 
-The user stays subscribed until then, and `EndsAt` is when it ends. It doesn't check whose subscription it is, so find it
-among the current user's.
+The user stays subscribed until then, and `EndsAt` is when it ends. To undo that before it ends:
+
+```go
+err := cashier.RemoveScheduledCancellation(ctx, &subscription)
+```
+
+Neither checks whose subscription it is, so find it among the current user's.
 
 - A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
 - One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.
