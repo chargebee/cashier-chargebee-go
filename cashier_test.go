@@ -76,6 +76,9 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/v2/hosted_pages/collect_now":
+		io.WriteString(w, `{"hosted_page":{"url":"https://acme-test.chargebee.com/pages/v3/abc/collect_now"}}`)
+		return
 	case "/api/v2/invoices":
 		io.WriteString(w, `{"list":[{"invoice":{"id":"inv_2","total":70000}},{"invoice":{"id":"inv_1"}}]}`)
 		return
