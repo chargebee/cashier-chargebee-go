@@ -97,6 +97,20 @@ link, err := cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly", "su
 
 Chargebee sends users to the URL you pass when they finish or cancel.
 
+To start the subscription with a free trial, describe the checkout and set when the trial ends:
+
+```go
+link, err := cashier.Checkout{
+	ItemPriceIDs: []string{"basic-usd-monthly"},
+	ReturnURL:    "https://your-app.com/dashboard",
+	TrialEnd:     time.Now().AddDate(0, 0, 14),
+}.URL(ctx, &user)
+```
+
+Users are first charged when the trial ends, and count as [subscribed](#subscriptions) during it. Nothing stops a user from
+taking a second trial, so offer one only to users who have had no subscriptions. Without `TrialEnd`, the plan's own trial in
+Chargebee applies.
+
 - The subscription is [saved](#subscriptions) when Chargebee's webhook arrives, often a few seconds after the user returns.
   Don't rely on the visit to your URL, which anyone can make.
 - Each checkout starts another subscription, even if the user has one. Check [`cashier.Subscribed`](#subscriptions) first.

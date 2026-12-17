@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/chargebee/cashier-chargebee-go"
 )
@@ -35,6 +36,29 @@ func TestCheckoutURL(t *testing.T) {
 		if got := fake.forms[0].Get(param); got != want {
 			t.Errorf("got %s %q, want %q", param, got, want)
 		}
+	}
+}
+
+func TestCheckoutWithATrial(t *testing.T) {
+	client, fake := newApp(t)
+	user := User{Billable: cashier.Billable{ChargebeeID: new("cb_123")}}
+	checkout := cashier.Checkout{ItemPriceIDs: []string{"basic"}, ReturnURL: "https://shop.example.com", TrialEnd: time.Unix(4102444800, 0)}
+
+	if got, err := checkout.URL(client.Context(), &user); err != nil || got != "https://acme-test.chargebee.com/pages/v4/abc" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if got := fake.forms[0].Get("subscription[trial_end]"); got != "4102444800" {
+		t.Errorf("got a trial until %q", got)
+	}
+	if got := fake.forms[0].Get("redirect_url"); got != "https://shop.example.com" {
+		t.Errorf("got a return to %q", got)
+	}
+
+	if _, err := cashier.CheckoutURL(client.Context(), &user, "", "basic"); err != nil {
+		t.Fatal(err)
+	}
+	if fake.forms[1].Has("subscription[trial_end]") {
+		t.Error("CheckoutURL overrode the plan's own trial")
 	}
 }
 
