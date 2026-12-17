@@ -241,6 +241,14 @@ The user stays subscribed until then, and `EndsAt` is when it ends. To undo that
 err := cashier.RemoveScheduledCancellation(ctx, &subscription)
 ```
 
+To cancel it at another time in the future instead:
+
+```go
+err := cashier.CancelSubscriptionAt(ctx, &subscription, time.Now().AddDate(0, 2, 0))
+```
+
+Until then, it renews as usual. If it ends partway through a term, the user gets no credit for the rest.
+
 To end a subscription straight away, even one in a trial or already set to cancel:
 
 ```go
@@ -272,6 +280,27 @@ err := cashier.SwapSubscription(ctx, &subscription, "pro-usd-yearly")
 - **Kept:** the quantity, and the rest of a trial.
 - **Not kept:** addons and charges are removed, and a scheduled cancellation is undone.
 - **Refused:** plans in another product family.
+
+To change the number of seats, or any other quantity of the plan:
+
+```go
+err := cashier.UpdateQuantity(ctx, &subscription, 5, cashier.Prorate)
+```
+
+- **`Prorate`** charges for more seats now, for the rest of the term, and credits fewer. **`NoProrate`** changes the price only
+  at the next renewal. Without either, your site's proration setting decides. If it's off, **more seats are free until the
+  next renewal**.
+- **Kept:** addons, a trial, and a scheduled cancellation.
+- **Refused:** a quantity below 1, and any quantity for a plan with a flat fee.
+
+To move the end of a trial, or to end it and charge the user now:
+
+```go
+err := cashier.ExtendTrial(ctx, &subscription, subscription.TrialEndsAt.AddDate(0, 0, 7))
+err := cashier.EndTrial(ctx, &subscription)
+```
+
+Both return an error if the subscription isn't on a trial, or is set to cancel.
 
 None of these check whose subscription it is, so find it among the current user's.
 

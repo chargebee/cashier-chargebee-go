@@ -35,10 +35,17 @@ func SwapSubscription(ctx context.Context, s *Subscription, plan string) error {
 	if s.TrialEndsAt != nil && s.TrialEndsAt.After(time.Now()) {
 		request.TrialEnd = new(s.TrialEndsAt.Unix())
 	}
+
+	return updateSubscription(ctx, s, request, "plan")
+}
+
+// updateSubscription sends a change of the subscription's plan, quantity, or
+// trial, and stores Chargebee's answer.
+func updateSubscription(ctx context.Context, s *Subscription, request *chargebee.SubscriptionUpdateForItemsRequest, what string) error {
 	request.SetContext(ctx)
 	response, err := From(ctx).Client().Subscription.UpdateForItems(s.ChargebeeID, request)
 	if err != nil {
-		return fmt.Errorf("cashier: changing the Chargebee subscription's plan: %w", err)
+		return fmt.Errorf("cashier: changing the Chargebee subscription's %s: %w", what, err)
 	}
 	if response.Subscription == nil {
 		return errors.New("cashier: Chargebee's response has no subscription")
