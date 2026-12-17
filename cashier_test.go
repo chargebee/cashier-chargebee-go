@@ -46,6 +46,7 @@ type fakeChargebee struct {
 	customer     string
 	subscription string
 	estimate     string
+	pricing      string            // The pricing model of every item price.
 	refusal      string            // The body of a 400 response to every request, if set.
 	env          map[string]string // Settings that connect an application to it.
 	requests     []*http.Request
@@ -77,6 +78,10 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/v2/hosted_pages/checkout_new_for_items" {
 		io.WriteString(w, `{"hosted_page":{"url":"https://acme-test.chargebee.com/pages/v4/abc"}}`)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v2/item_prices/") {
+		io.WriteString(w, `{"item_price":{"pricing_model":"`+f.pricing+`"}}`)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/renewal_estimate") {
@@ -111,7 +116,7 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func newApp(t testing.TB, with ...laraveltest.Option) (*laraveltest.Client, *fakeChargebee) {
 	t.Helper()
 
-	fake := &fakeChargebee{status: http.StatusOK, customer: `{"id":"cb_123","email":"ada@example.com"}`}
+	fake := &fakeChargebee{status: http.StatusOK, pricing: "per_unit", customer: `{"id":"cb_123","email":"ada@example.com"}`}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	// The SDK builds the host as <site>.<domain>.

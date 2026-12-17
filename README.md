@@ -279,7 +279,7 @@ err := cashier.SwapSubscription(ctx, &subscription, "pro-usd-yearly", cashier.Pr
 - **`NoProrate`** gives no credit. Moving from monthly to yearly costs the full yearly price now, but moving to a dearer plan
   with the **same billing period is free until the next renewal**. Without either option, your site's proration setting
   decides.
-- **Kept:** the quantity, and the rest of a trial.
+- **Kept:** the rest of a trial, and the quantity, unless the new plan has a flat fee.
 - **Not kept:** addons and charges are removed, and a scheduled cancellation is undone.
 - **Refused:** plans in another product family.
 
