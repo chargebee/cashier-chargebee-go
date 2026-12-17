@@ -534,3 +534,18 @@ go test ./...
 ```
 
 The tests use a fake Chargebee, so they need no site or API key.
+
+## Security vulnerabilities
+
+Please review [our security policy](SECURITY.md) on how to report security vulnerabilities. Don't open an issue or a pull
+request for one.
+
+## License
+
+Cashier for Chargebee (Laravel for Go) is open-sourced software licensed under the [MIT license](LICENSE.md).
+
+## Credits
+
+This package follows [cashier-chargebee](https://github.com/chargebee/cashier-chargebee), which is based on
+[Laravel Cashier](https://github.com/laravel/cashier) by [Taylor Otwell](https://github.com/taylorotwell). We sincerely thank
+Taylor and all of its contributors.

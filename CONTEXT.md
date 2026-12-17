@@ -131,11 +131,9 @@ Versions follow [semantic versioning](https://semver.org). The first will be a b
 
 ## What's left
 
-**Likely next:** the quantity at checkout, coupons on existing subscriptions, invoices older than the latest 24, and addons on
-existing subscriptions, which need a `subscription_items` table.
-
-**If someone needs it:** one-time charges, refunds, managing saved cards, subscribing with a saved card, trials without a
-subscription, and guest checkout.
+**If someone needs it:** the quantity at checkout, coupons on existing subscriptions, invoices older than the latest 24, addons
+on existing subscriptions, which need a `subscription_items` table, one-time charges, refunds, managing saved cards,
+subscribing with a saved card, trials without a subscription, and guest checkout.
 
 **Decided against for now:** usage-based billing, feature access by plan, customer credit balances, and tax options.
 
