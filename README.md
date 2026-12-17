@@ -177,6 +177,23 @@ link, err := cashier.InvoicePDFURL(ctx, &user, invoiceID)
 It returns `cashier.ErrInvoiceNotFound` if the invoice isn't the user's. The link expires and works for anyone who has it,
 so don't store it.
 
+Chargebee charges a saved card by itself if the customer's automatic collection is on. Otherwise, an invoice stays
+`payment_due` until the user pays it. To let them, redirect them to Chargebee's payment page, which lists everything that
+they owe:
+
+```go
+link, err := cashier.PaymentURL(ctx, &user, "https://your-app.com/dashboard")
+```
+
+The URL is optional. Users return to it once they've paid. If you pass `""`, they stay on Chargebee's page, so open the
+link in a new tab.
+
+> **Only some ports work.** Chargebee accepts a return URL on port 80, 443, 8080, or 8443. Any other, such as
+> `http://localhost:8000`, fails with `redirect_url : Only [443, 80, 8443, 8080] ports are allowed`. Pass `""` there, or
+> run your app on port 8443. The checkout and the billing portal don't have this limit.
+
+A user with unpaid invoices can still be [`Subscribed`](#subscriptions).
+
 ## Billing portal
 
 Users can manage their payment methods, invoices, and subscriptions in Chargebee's self-serve portal.
