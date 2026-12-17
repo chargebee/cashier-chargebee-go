@@ -99,7 +99,8 @@ Chargebee sends users to the URL you pass when they finish or cancel.
 
 - The subscription is [saved](#subscriptions) when Chargebee's webhook arrives, often a few seconds after the user returns.
   Don't rely on the visit to your URL, which anyone can make.
-- Each checkout starts another subscription, even if the user has one.
+- Each checkout starts another subscription, even if the user has one. Check [`cashier.Subscribed`](#subscriptions) first.
+  It can't see a checkout that's open but not paid, so a user with two open can still pay for both.
 - It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`. If Chargebee answers `resource_not_found`,
   an item price ID is wrong.
 
@@ -113,6 +114,15 @@ subscriptions, err := cashier.Subscriptions(ctx, &user)
 ```
 
 Each has its Chargebee ID and status, the plan's item price ID and quantity, and when its trial and the subscription end.
+
+To check whether a user is subscribed:
+
+```go
+subscribed, err := cashier.Subscribed(ctx, &user)
+```
+
+It's true if any of their subscriptions is active, in a trial, or cancelled with time left in its term. Paused ones don't
+count. To check a single subscription, call its `Valid` method.
 
 - A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
 - One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.

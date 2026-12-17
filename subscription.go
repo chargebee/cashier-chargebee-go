@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/chargebee/chargebee-go/v4"
@@ -46,6 +47,29 @@ func Subscriptions[T any, PT interface {
 		WhereEq("user_id", model.Keys([]T{*m})[0]).
 		OrderByDesc("id").
 		Get(ctx)
+}
+
+// Valid reports whether the subscription entitles its user to the plan: it's
+// active, in a trial, or cancelled with time left in its term. One that's
+// paused, or hasn't started, isn't valid.
+func (s Subscription) Valid() bool {
+	switch s.ChargebeeStatus {
+	case chargebee.SubscriptionStatusActive, chargebee.SubscriptionStatusInTrial, chargebee.SubscriptionStatusNonRenewing:
+		return s.EndsAt == nil || s.EndsAt.After(time.Now())
+	default:
+		return false
+	}
+}
+
+// Subscribed reports whether the model has a [Subscription.Valid] subscription,
+// from the application's database.
+func Subscribed[T any, PT interface {
+	*T
+	Model
+}](ctx context.Context, m PT) (bool, error) {
+	subscriptions, err := Subscriptions(ctx, m)
+
+	return slices.ContainsFunc(subscriptions, Subscription.Valid), err
 }
 
 // checkKey returns an error if the model's ID doesn't fit in the subscriptions
