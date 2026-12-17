@@ -66,6 +66,10 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"message":"down","type":"operation_failed","api_error_code":"internal_error","http_status_code":500}`)
 		return
 	}
+	if r.URL.Path == "/api/v2/hosted_pages/checkout_new_for_items" {
+		io.WriteString(w, `{"hosted_page":{"url":"https://acme-test.chargebee.com/pages/v4/abc"}}`)
+		return
+	}
 	if r.URL.Path == "/api/v2/portal_sessions" {
 		io.WriteString(w, `{"portal_session":{"access_url":"https://acme-test.chargebee.com/portal/access/abc"}}`)
 		return

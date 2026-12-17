@@ -1,0 +1,61 @@
+package cashier_test
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/chargebee/cashier-chargebee-go"
+)
+
+func TestCheckoutURL(t *testing.T) {
+	client, fake := newApp(t)
+	user := User{Billable: cashier.Billable{ChargebeeID: new("cb_123")}}
+
+	got, err := cashier.CheckoutURL(client.Context(), &user, "https://shop.example.com/dashboard", "basic-monthly", "support-monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got != "https://acme-test.chargebee.com/pages/v4/abc" {
+		t.Errorf("got %q", got)
+	}
+	if len(fake.requests) != 1 || fake.requests[0].Method != "POST" || fake.requests[0].URL.Path != "/api/v2/hosted_pages/checkout_new_for_items" {
+		t.Fatalf("got %d requests, want 1 to create a checkout", len(fake.requests))
+	}
+	for param, want := range map[string]string{
+		"customer[id]":                         "cb_123",
+		"redirect_url":                         "https://shop.example.com/dashboard",
+		"cancel_url":                           "https://shop.example.com/dashboard",
+		"subscription_items[item_price_id][0]": "basic-monthly",
+		"subscription_items[quantity][0]":      "1",
+		"subscription_items[item_price_id][1]": "support-monthly",
+		"subscription_items[quantity][1]":      "1",
+	} {
+		if got := fake.forms[0].Get(param); got != want {
+			t.Errorf("got %s %q, want %q", param, got, want)
+		}
+	}
+}
+
+func TestCheckoutURLFailures(t *testing.T) {
+	client, fake := newApp(t)
+	ctx := client.Context()
+	user := User{Billable: cashier.Billable{ChargebeeID: new("cb_123")}}
+
+	if _, err := cashier.CheckoutURL(ctx, &User{}, "", "basic"); !errors.Is(err, cashier.ErrCustomerNotFound) {
+		t.Errorf("got %v, want ErrCustomerNotFound", err)
+	}
+	if _, err := cashier.CheckoutURL(ctx, &user, ""); err == nil {
+		t.Error("got no error for a checkout without a plan")
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("got %d requests, want none", len(fake.requests))
+	}
+
+	// Here, it's the item price that Chargebee doesn't find.
+	fake.status = http.StatusNotFound
+	if _, err := cashier.CheckoutURL(ctx, &user, "", "wrong"); err == nil || errors.Is(err, cashier.ErrCustomerNotFound) {
+		t.Errorf("got %v, want another error", err)
+	}
+}
