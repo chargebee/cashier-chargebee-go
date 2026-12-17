@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chargebee/chargebee-go/v4"
+
 	"github.com/chargebee/cashier-chargebee-go"
 )
 
@@ -59,6 +61,35 @@ func TestCheckoutWithATrial(t *testing.T) {
 	}
 	if fake.forms[1].Has("subscription[trial_end]") {
 		t.Error("CheckoutURL overrode the plan's own trial")
+	}
+}
+
+func TestCheckoutWithACoupon(t *testing.T) {
+	client, fake := newApp(t)
+	user := User{Billable: cashier.Billable{ChargebeeID: new("cb_123")}}
+	checkout := cashier.Checkout{ItemPriceIDs: []string{"basic"}, CouponIDs: []string{"WELCOME", "SUMMER"}}
+
+	if _, err := checkout.URL(client.Context(), &user); err != nil {
+		t.Fatal(err)
+	}
+	if form := fake.forms[0]; form.Get("coupon_ids[0]") != "WELCOME" || form.Get("coupon_ids[1]") != "SUMMER" {
+		t.Errorf("got form %v, want both coupons", form)
+	}
+
+	for param, want := range map[string]bool{
+		"coupon_ids[0]":                        true, // Unknown, expired, or used up.
+		"subscription[coupon]":                 true, // Not for this plan.
+		"subscription_items[item_price_id][0]": false,
+		"":                                     false,
+	} {
+		fake.refusal = `{"message":"refused","type":"invalid_request","api_error_code":"invalid_request","param":"` + param + `","http_status_code":400}`
+		_, err := checkout.URL(client.Context(), &user)
+		if err == nil || errors.Is(err, cashier.ErrInvalidCoupon) != want {
+			t.Errorf("got %v when Chargebee refuses %q, want ErrInvalidCoupon: %t", err, param, want)
+		}
+		if _, ok := errors.AsType[*chargebee.Error](err); !ok {
+			t.Errorf("got %v, want it to keep Chargebee's error", err)
+		}
 	}
 }
 

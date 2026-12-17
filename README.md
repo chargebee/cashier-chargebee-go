@@ -169,6 +169,22 @@ Users are first charged when the trial ends, and count as [subscribed](#subscrip
 taking a second trial, so offer one only to users who have had no subscriptions. Without `TrialEnd`, the plan's own trial in
 Chargebee applies.
 
+To apply a coupon, add its ID in Chargebee. It works with or without a trial:
+
+```go
+link, err := cashier.Checkout{
+	ItemPriceIDs: []string{"basic-usd-monthly"},
+	ReturnURL:    "https://your-app.com/dashboard",
+	CouponIDs:    []string{"WELCOME10"},
+}.URL(ctx, &user)
+if errors.Is(err, cashier.ErrInvalidCoupon) {
+	// Tell the user that the code doesn't work.
+}
+```
+
+It returns `cashier.ErrInvalidCoupon` if a coupon doesn't exist, has expired or been used up, or isn't for that plan. Two
+coupons of the same type, such as two that take a percentage off the invoice, are refused with another error.
+
 - The subscription is [saved](#subscriptions) when Chargebee's webhook arrives, often a few seconds after the user returns.
   Don't rely on the visit to your URL, which anyone can make.
 - Each checkout starts another subscription, even if the user has one. Check [`cashier.Subscribed`](#subscriptions) first.
