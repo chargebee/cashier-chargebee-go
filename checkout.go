@@ -14,9 +14,9 @@ import (
 // Chargebee sends the customer to returnURL when they finish or cancel. It
 // returns [ErrCustomerNotFound] if the model has no customer.
 //
-// Each checkout starts another subscription, even if the customer has one. The
-// application learns of it from Chargebee's webhooks, not from the visit to
-// returnURL, which anyone can make.
+// Each checkout starts another subscription, even if the customer has one.
+// [Subscriptions] returns it once Chargebee's webhook arrives, often a few
+// seconds after the visit to returnURL, which anyone can make.
 func CheckoutURL(ctx context.Context, m Model, returnURL string, itemPriceIDs ...string) (string, error) {
 	if !m.billable().HasChargebeeID() {
 		return "", ErrCustomerNotFound
