@@ -177,3 +177,52 @@ func TestDeletedSubscriptionsAreCancelled(t *testing.T) {
 		})
 	}
 }
+
+func TestValidSubscriptions(t *testing.T) {
+	past, future := new(time.Now().Add(-time.Hour)), new(time.Now().Add(time.Hour))
+	for _, test := range []struct {
+		status chargebee.SubscriptionStatus
+		endsAt *time.Time
+		want   bool
+	}{
+		{chargebee.SubscriptionStatusActive, nil, true},
+		{chargebee.SubscriptionStatusInTrial, nil, true},
+		{chargebee.SubscriptionStatusNonRenewing, future, true},
+		{chargebee.SubscriptionStatusNonRenewing, past, false}, // The webhook with its end is late.
+		{chargebee.SubscriptionStatusCancelled, past, false},
+		{chargebee.SubscriptionStatusPaused, nil, false},
+		{chargebee.SubscriptionStatusFuture, nil, false},
+		{"", nil, false},
+	} {
+		s := cashier.Subscription{ChargebeeStatus: test.status, EndsAt: test.endsAt}
+		if got := s.Valid(); got != test.want {
+			t.Errorf("got %v for %q ending at %v, want %v", got, test.status, test.endsAt, test.want)
+		}
+	}
+}
+
+func TestSubscribed(t *testing.T) {
+	client, fake := newApp(t)
+	ada, grace := createUser(t, client, "cb_ada"), createUser(t, client, "cb_grace")
+	assert := func(user User, want bool) {
+		t.Helper()
+		got, err := cashier.Subscribed(client.Context(), &user)
+		if err != nil || got != want {
+			t.Errorf("got %v, %v for %s, want %v", got, err, user.Name, want)
+		}
+	}
+	assert(ada, false)
+
+	fake.subscription = activeSubscription
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	assert(ada, true)
+	assert(grace, false)
+
+	// A newer subscription that's cancelled doesn't hide the active one.
+	fake.subscription = strings.NewReplacer("sub_1", "sub_2", `"active"`, `"cancelled"`).Replace(activeSubscription)
+	sendWebhook(client, "chargebee", "secret", strings.Replace(subscriptionCreated, "sub_1", "sub_2", 1)).AssertOK()
+	assert(ada, true)
+
+	sendWebhook(client, "chargebee", "secret", customerDeleted).AssertOK()
+	assert(ada, false)
+}
