@@ -13,7 +13,8 @@ import (
 // CancelSubscription cancels the subscription in Chargebee at the end of its
 // term, or of its trial. Until then it stays [Subscription.Valid], and EndsAt is
 // when it ends. Both s and its row are updated, without waiting for the webhook.
-// [RemoveScheduledCancellation] undoes it.
+// [RemoveScheduledCancellation] undoes it. To end it now, use
+// [CancelSubscriptionNow].
 //
 // It doesn't check whose subscription it is. Find s among the current user's
 // with [Subscriptions].
@@ -23,6 +24,53 @@ func CancelSubscription(ctx context.Context, s *Subscription) error {
 	response, err := From(ctx).Client().Subscription.CancelForItems(s.ChargebeeID, request)
 	if err != nil {
 		return fmt.Errorf("cashier: cancelling the Chargebee subscription: %w", err)
+	}
+
+	return saveEnd(ctx, s, response.Subscription)
+}
+
+// CancelNowOption changes what [CancelSubscriptionNow] charges or credits.
+type CancelNowOption func(*chargebee.SubscriptionCancelForItemsRequest)
+
+// CreditUnusedTime gives the customer credit for the rest of the term. It lowers
+// what they owe on an unpaid invoice. If they've paid, it becomes refundable
+// credit in Chargebee, which isn't money back on their card.
+func CreditUnusedTime(request *chargebee.SubscriptionCancelForItemsRequest) {
+	request.CreditOptionForCurrentTermCharges = chargebee.CreditOptionForCurrentTermChargesProrate
+}
+
+// InvoiceUnbilledCharges invoices the charges that Chargebee hasn't billed yet.
+// Without it, the site's cancellation settings decide whether they're invoiced
+// or deleted.
+func InvoiceUnbilledCharges(request *chargebee.SubscriptionCancelForItemsRequest) {
+	request.UnbilledChargesOption = chargebee.UnbilledChargesOptionInvoice
+}
+
+// CancelSubscriptionNow ends the subscription in Chargebee straight away, even
+// if it's in a trial or already set to cancel. It can't be undone. Both s and
+// its row are updated, without waiting for the webhook. Chargebee refuses if
+// the subscription has ended.
+//
+// The customer still owes any unpaid invoice, and gets no refund or credit for
+// the rest of the term unless you pass [CreditUnusedTime]. To bill what's
+// pending, pass [InvoiceUnbilledCharges]. They can be used together.
+//
+// It isn't for subscriptions with a contract term, which Chargebee cancels with
+// other options.
+//
+// Like [CancelSubscription], it doesn't check whose subscription it is.
+func CancelSubscriptionNow(ctx context.Context, s *Subscription, options ...CancelNowOption) error {
+	request := &chargebee.SubscriptionCancelForItemsRequest{
+		CancelOption:                      chargebee.CancelOptionImmediately,
+		CreditOptionForCurrentTermCharges: chargebee.CreditOptionForCurrentTermChargesNone,
+	}
+	for _, option := range options {
+		option(request)
+	}
+	request.SetContext(ctx)
+	response, err := From(ctx).Client().Subscription.CancelForItems(s.ChargebeeID, request)
+	if err != nil {
+		return fmt.Errorf("cashier: cancelling the Chargebee subscription now: %w", err)
 	}
 
 	return saveEnd(ctx, s, response.Subscription)

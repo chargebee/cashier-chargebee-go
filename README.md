@@ -224,6 +224,26 @@ The user stays subscribed until then, and `EndsAt` is when it ends. To undo that
 err := cashier.RemoveScheduledCancellation(ctx, &subscription)
 ```
 
+To end a subscription straight away, even one in a trial or already set to cancel:
+
+```go
+err := cashier.CancelSubscriptionNow(ctx, &subscription)
+```
+
+This can't be undone. The user gets no refund or credit for the rest of the term, and still owes any unpaid invoice. To
+change that, pass one or both of these:
+
+```go
+err := cashier.CancelSubscriptionNow(ctx, &subscription, cashier.CreditUnusedTime, cashier.InvoiceUnbilledCharges)
+```
+
+- **`CreditUnusedTime`** gives credit for the rest of the term. It lowers what the user owes on an unpaid invoice. If they've
+  paid, it becomes refundable credit in Chargebee, not money back on their card. Refund it there if you want to.
+- **`InvoiceUnbilledCharges`** invoices charges that Chargebee hasn't billed yet. Without it, your site's cancellation
+  settings decide whether they're invoiced or deleted.
+
+Subscriptions with a contract term need other options, so cancel those with the SDK's `Subscription.CancelForItems`.
+
 To move a subscription to another plan now, pass the plan's item price ID:
 
 ```go

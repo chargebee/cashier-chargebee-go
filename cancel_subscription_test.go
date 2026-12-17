@@ -38,6 +38,64 @@ func TestCancellingASubscriptionAtTheEndOfItsTerm(t *testing.T) {
 	}
 }
 
+func TestCancellingASubscriptionNow(t *testing.T) {
+	client, fake := newApp(t)
+	ada := createUser(t, client, "cb_ada")
+	fake.subscription = activeSubscription
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	s := subscriptions(t, client, ada)[0]
+
+	fake.status = http.StatusInternalServerError
+	if err := cashier.CancelSubscriptionNow(client.Context(), &s); err == nil {
+		t.Error("got no error when Chargebee failed")
+	}
+	if got := subscriptions(t, client, ada)[0]; !s.Valid() || !got.Valid() {
+		t.Errorf("a failure ended the subscription: %+v", got)
+	}
+
+	fake.status = http.StatusOK
+	end := time.Now().Truncate(time.Second)
+	fake.subscription = `{"id":"sub_1","status":"cancelled","cancelled_at":` + strconv.FormatInt(end.Unix(), 10) + `}`
+	if err := cashier.CancelSubscriptionNow(client.Context(), &s); err != nil {
+		t.Fatal(err)
+	}
+	last := len(fake.requests) - 1
+	if path := fake.requests[last].URL.Path; path != "/api/v2/subscriptions/sub_1/cancel_for_items" {
+		t.Errorf("got a request to %s", path)
+	}
+	if got := fake.forms[last].Encode(); got != "cancel_option=immediately&credit_option_for_current_term_charges=none" {
+		t.Errorf("got %s, want it cancelled immediately, without credit", got)
+	}
+	for name, got := range map[string]cashier.Subscription{"given": s, "stored": subscriptions(t, client, ada)[0]} {
+		if got.ChargebeeStatus != chargebee.SubscriptionStatusCancelled || got.EndsAt == nil || !got.EndsAt.Equal(end) || got.Valid() {
+			t.Errorf("the %s subscription is %+v, want it ended at %v", name, got, end)
+		}
+	}
+}
+
+func TestCancellingNowWithOptions(t *testing.T) {
+	client, fake := newApp(t)
+	ada := createUser(t, client, "cb_ada")
+	fake.subscription = activeSubscription
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	s := subscriptions(t, client, ada)[0]
+
+	for want, options := range map[string][]cashier.CancelNowOption{
+		"cancel_option=immediately&credit_option_for_current_term_charges=prorate":                              {cashier.CreditUnusedTime},
+		"cancel_option=immediately&credit_option_for_current_term_charges=none&unbilled_charges_option=invoice": {cashier.InvoiceUnbilledCharges},
+		"cancel_option=immediately&credit_option_for_current_term_charges=prorate&unbilled_charges_option=invoice": {
+			cashier.CreditUnusedTime, cashier.InvoiceUnbilledCharges,
+		},
+	} {
+		if err := cashier.CancelSubscriptionNow(client.Context(), &s, options...); err != nil {
+			t.Fatal(err)
+		}
+		if got := fake.forms[len(fake.forms)-1].Encode(); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
 func TestAFailedCancellationChangesNothing(t *testing.T) {
 	client, fake := newApp(t)
 	ada := createUser(t, client, "cb_ada")
