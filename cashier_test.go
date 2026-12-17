@@ -45,6 +45,7 @@ type fakeChargebee struct {
 	status       int
 	customer     string
 	subscription string
+	estimate     string
 	refusal      string            // The body of a 400 response to every request, if set.
 	env          map[string]string // Settings that connect an application to it.
 	requests     []*http.Request
@@ -76,6 +77,10 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/v2/hosted_pages/checkout_new_for_items" {
 		io.WriteString(w, `{"hosted_page":{"url":"https://acme-test.chargebee.com/pages/v4/abc"}}`)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/renewal_estimate") {
+		io.WriteString(w, `{"estimate":`+f.estimate+`}`)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/v2/subscriptions/") {

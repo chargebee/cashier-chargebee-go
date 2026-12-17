@@ -272,11 +272,13 @@ Subscriptions with a contract term need other options, so cancel those with the 
 To move a subscription to another plan now, pass the plan's item price ID:
 
 ```go
-err := cashier.SwapSubscription(ctx, &subscription, "pro-usd-yearly")
+err := cashier.SwapSubscription(ctx, &subscription, "pro-usd-yearly", cashier.Prorate)
 ```
 
-- **Charges:** Chargebee may charge the user straight away. Your site's proration setting decides whether they get credit for
-  the time left on the old plan. Without it, moving from monthly to yearly costs the full yearly price.
+- **`Prorate`** charges for the new plan now, less credit for the time left on the old one.
+- **`NoProrate`** gives no credit. Moving from monthly to yearly costs the full yearly price now, but moving to a dearer plan
+  with the **same billing period is free until the next renewal**. Without either option, your site's proration setting
+  decides.
 - **Kept:** the quantity, and the rest of a trial.
 - **Not kept:** addons and charges are removed, and a scheduled cancellation is undone.
 - **Refused:** plans in another product family.
@@ -321,6 +323,18 @@ invoices, err := cashier.Invoices(ctx, &user)
 They come from Chargebee each time, so a slow page can load them after the rest. Each is a `*chargebee.Invoice`, with its
 `Id`, `Date`, `Total` in the currency's smallest unit, `CurrencyCode`, and `Status`, which is `paid` only once it's paid.
 Pending invoices are left out, because their totals can still change.
+
+To show what a subscription's next invoice will be, and when:
+
+```go
+next, err := cashier.UpcomingInvoice(ctx, &subscription)
+if next != nil {
+	fmt.Println(next.Date, next.AmountDue, next.CurrencyCode)
+}
+```
+
+It's Chargebee's estimate, after discounts and credits. During a trial, it's for the first term. It's `nil` if there won't be
+one, because the subscription is paused, has ended, or is set to cancel before then.
 
 To let the user download one as a PDF, redirect them to its link:
 

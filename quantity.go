@@ -6,14 +6,15 @@ import (
 	"github.com/chargebee/chargebee-go/v4"
 )
 
-// UpdateOption changes what [UpdateQuantity] charges or credits.
+// UpdateOption changes what [SwapSubscription] and [UpdateQuantity] charge or
+// credit.
 type UpdateOption func(*chargebee.SubscriptionUpdateForItemsRequest)
 
 // Prorate charges or credits the customer for the rest of the term, whatever the
 // site's proration setting is.
 func Prorate(request *chargebee.SubscriptionUpdateForItemsRequest) { request.Prorate = new(true) }
 
-// NoProrate changes nothing in what the customer pays until the next renewal,
+// NoProrate neither charges nor credits the customer for the rest of the term,
 // whatever the site's proration setting is.
 func NoProrate(request *chargebee.SubscriptionUpdateForItemsRequest) { request.Prorate = new(false) }
 
