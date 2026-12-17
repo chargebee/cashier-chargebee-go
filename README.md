@@ -156,6 +156,27 @@ None of these check whose subscription it is, so find it among the current user'
 - A subscription from before you set up the webhook is saved the next time that it changes or renews.
 - The user model needs an `int64` ID.
 
+## Invoices
+
+To list a user's latest 24 invoices, newest first:
+
+```go
+invoices, err := cashier.Invoices(ctx, &user)
+```
+
+They come from Chargebee each time, so a slow page can load them after the rest. Each is a `*chargebee.Invoice`, with its
+`Id`, `Date`, `Total` in the currency's smallest unit, `CurrencyCode`, and `Status`, which is `paid` only once it's paid.
+Pending invoices are left out, because their totals can still change.
+
+To let the user download one as a PDF, redirect them to its link:
+
+```go
+link, err := cashier.InvoicePDFURL(ctx, &user, invoiceID)
+```
+
+It returns `cashier.ErrInvoiceNotFound` if the invoice isn't the user's. The link expires and works for anyone who has it,
+so don't store it.
+
 ## Billing portal
 
 Users can manage their payment methods, invoices, and subscriptions in Chargebee's self-serve portal.
