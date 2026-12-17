@@ -524,8 +524,13 @@ cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/.agen
 
 Then list `cashier-chargebee-go` under Skills in `AGENTS.md`. Copy it again when you update the package.
 
-## Testing
+## Contributing
+
+Read [CONTEXT.md](CONTEXT.md) first. It has the decisions behind the package, what we learned about Chargebee, and how to add a
+feature. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ```shell
 go test ./...
 ```
+
+The tests use a fake Chargebee, so they need no site or API key.
