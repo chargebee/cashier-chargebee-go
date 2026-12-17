@@ -117,3 +117,63 @@ func TestAModelNeedsAnIntegerID(t *testing.T) {
 		t.Errorf("got %v, want an error about the ID", err)
 	}
 }
+
+func TestSubscriptionEventsUpdateTheSubscription(t *testing.T) {
+	client, fake := newApp(t)
+	ada := createUser(t, client, "cb_ada")
+
+	for _, change := range []struct{ event, status string }{
+		// The first event saves a subscription that the application missed.
+		{"subscription_changed", "active"},
+		{"subscription_cancellation_scheduled", "non_renewing"},
+		{"subscription_scheduled_cancellation_removed", "active"},
+		{"subscription_paused", "paused"},
+		{"subscription_resumed", "active"},
+		{"subscription_cancelled", "cancelled"},
+		{"subscription_reactivated", "active"},
+		{"subscription_renewed", "active"},
+	} {
+		fake.subscription = strings.Replace(activeSubscription, `"active"`, `"`+change.status+`"`, 1)
+		body := strings.Replace(subscriptionCreated, "subscription_created", change.event, 1)
+		sendWebhook(client, "chargebee", "secret", body).AssertOK()
+
+		if got := subscriptions(t, client, ada); len(got) != 1 || string(got[0].ChargebeeStatus) != change.status {
+			t.Errorf("after %s, got %+v, want one %s subscription", change.event, got, change.status)
+		}
+	}
+}
+
+func TestDeletedSubscriptionsAreCancelled(t *testing.T) {
+	for name, remove := range map[string]func(*laraveltest.Client, *fakeChargebee){
+		"its own event": func(client *laraveltest.Client, _ *fakeChargebee) {
+			body := strings.Replace(subscriptionCreated, "subscription_created", "subscription_deleted", 1)
+			sendWebhook(client, "chargebee", "secret", body).AssertOK()
+		},
+		"its customer's deletion": func(client *laraveltest.Client, _ *fakeChargebee) {
+			sendWebhook(client, "chargebee", "secret", customerDeleted).AssertOK()
+		},
+		"a late event": func(client *laraveltest.Client, fake *fakeChargebee) {
+			fake.status = http.StatusNotFound
+			sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, fake := newApp(t)
+			ada, grace := createUser(t, client, "cb_ada"), createUser(t, client, "cb_grace")
+			fake.subscription = activeSubscription
+			sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+			fake.subscription = strings.NewReplacer("sub_1", "sub_2", "cb_ada", "cb_grace").Replace(activeSubscription)
+			sendWebhook(client, "chargebee", "secret", strings.Replace(subscriptionCreated, "sub_1", "sub_2", 1)).AssertOK()
+
+			remove(client, fake)
+
+			got := subscriptions(t, client, ada)
+			if len(got) != 1 || got[0].ChargebeeStatus != chargebee.SubscriptionStatusCancelled || got[0].EndsAt == nil {
+				t.Errorf("got %+v, want one cancelled subscription with an end", got)
+			}
+			if other := subscriptions(t, client, grace); len(other) != 1 || other[0].ChargebeeStatus != chargebee.SubscriptionStatusActive {
+				t.Errorf("another user's subscription changed: %+v", other)
+			}
+		})
+	}
+}
