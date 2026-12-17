@@ -113,8 +113,19 @@ func saveSubscription[T any](ctx context.Context, id string) error {
 		return err
 	}
 
+	values := subscriptionValues(subscription)
+	values["user_id"] = model.Keys([]T{owner})[0]
+	if _, _, err := model.UpdateOrCreate[Subscription](ctx, db.Values{"chargebee_id": id}, values); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "Saved a Chargebee subscription.", "subscription", id, "status", subscription.Status)
+
+	return nil
+}
+
+// subscriptionValues are the columns that come from Chargebee's subscription.
+func subscriptionValues(subscription *chargebee.Subscription) db.Values {
 	values := db.Values{
-		"user_id":          model.Keys([]T{owner})[0],
 		"chargebee_status": subscription.Status,
 		"chargebee_price":  "",
 		"quantity":         0,
@@ -126,12 +137,8 @@ func saveSubscription[T any](ctx context.Context, id string) error {
 			values["chargebee_price"], values["quantity"] = item.ItemPriceId, item.Quantity
 		}
 	}
-	if _, _, err := model.UpdateOrCreate[Subscription](ctx, db.Values{"chargebee_id": id}, values); err != nil {
-		return err
-	}
-	slog.InfoContext(ctx, "Saved a Chargebee subscription.", "subscription", id, "status", subscription.Status)
 
-	return nil
+	return values
 }
 
 // cancelDeletedSubscription marks a subscription that was deleted in Chargebee
