@@ -52,6 +52,23 @@ func TestSwappingASubscriptionsPlan(t *testing.T) {
 	}
 }
 
+func TestSwappingWithAProrationChoice(t *testing.T) {
+	client, fake := newApp(t)
+	ada := createUser(t, client, "cb_ada")
+	fake.subscription = activeSubscription
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	s := subscriptions(t, client, ada)[0]
+
+	for want, options := range map[string][]cashier.UpdateOption{"": nil, "true": {cashier.Prorate}, "false": {cashier.NoProrate}} {
+		if err := cashier.SwapSubscription(client.Context(), &s, "pro", options...); err != nil {
+			t.Fatal(err)
+		}
+		if got := fake.forms[len(fake.forms)-1].Get("prorate"); got != want {
+			t.Errorf("got prorate %q, want %q", got, want)
+		}
+	}
+}
+
 func TestSwappingKeepsOnlyATrialThatHasTimeLeft(t *testing.T) {
 	for _, left := range []time.Duration{time.Hour, -time.Hour} {
 		client, fake := newApp(t)

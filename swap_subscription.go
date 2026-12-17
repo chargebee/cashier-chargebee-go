@@ -16,12 +16,16 @@ import (
 //
 // The quantity and the rest of a trial are kept. Addons and charges are removed.
 // A scheduled cancellation is undone, so the subscription renews. Chargebee
-// may charge the customer straight away, and the site's proration setting
-// decides whether they get credit for the time left on the old plan. It refuses
-// a plan from another product family.
+// refuses a plan from another product family.
+//
+// The site's proration setting decides what the customer pays now, unless you
+// pass [Prorate] or [NoProrate]. With proration, they pay for the new plan and
+// get credit for the time left on the old one. Without it, a plan with the same
+// billing period costs nothing more until the next renewal, and one with another
+// period is charged in full, without credit.
 //
 // Like [CancelSubscription], it doesn't check whose subscription it is.
-func SwapSubscription(ctx context.Context, s *Subscription, plan string) error {
+func SwapSubscription(ctx context.Context, s *Subscription, plan string, options ...UpdateOption) error {
 	item := &chargebee.SubscriptionUpdateForItemsSubscriptionItem{ItemPriceId: plan}
 	// Chargebee's default is 1, and it refuses any quantity for a flat-fee plan.
 	if s.Quantity > 1 {
@@ -34,6 +38,9 @@ func SwapSubscription(ctx context.Context, s *Subscription, plan string) error {
 	// Without this, changing the plan ends the trial and charges the customer.
 	if s.TrialEndsAt != nil && s.TrialEndsAt.After(time.Now()) {
 		request.TrialEnd = new(s.TrialEndsAt.Unix())
+	}
+	for _, option := range options {
+		option(request)
 	}
 
 	return updateSubscription(ctx, s, request, "plan")
