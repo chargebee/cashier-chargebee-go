@@ -2,6 +2,7 @@ package cashier_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,65 @@ func TestValidSubscriptions(t *testing.T) {
 			t.Errorf("got %v for %q ending at %v, want %v", got, test.status, test.endsAt, test.want)
 		}
 	}
+}
+
+func TestSubscriptionChecks(t *testing.T) {
+	past, future := new(time.Now().Add(-time.Hour)), new(time.Now().Add(time.Hour))
+	checks := map[string]func(cashier.Subscription) bool{
+		"OnTrial":         cashier.Subscription.OnTrial,
+		"HasExpiredTrial": cashier.Subscription.HasExpiredTrial,
+		"Recurring":       cashier.Subscription.Recurring,
+		"Cancelled":       cashier.Subscription.Cancelled,
+		"OnGracePeriod":   cashier.Subscription.OnGracePeriod,
+		"Ended":           cashier.Subscription.Ended,
+		"Paused":          cashier.Subscription.Paused,
+	}
+	for _, test := range []struct {
+		name                string
+		status              chargebee.SubscriptionStatus
+		trialEndsAt, endsAt *time.Time
+		want                string // The checks that are true.
+	}{
+		{"active", chargebee.SubscriptionStatusActive, nil, nil, "Recurring"},
+		{"active after a trial", chargebee.SubscriptionStatusActive, past, nil, "HasExpiredTrial Recurring"},
+		{"in a trial", chargebee.SubscriptionStatusInTrial, future, nil, "OnTrial"},
+		{"in a trial that's set to cancel", chargebee.SubscriptionStatusInTrial, future, future, "OnTrial Cancelled OnGracePeriod"},
+		{"set to cancel", chargebee.SubscriptionStatusNonRenewing, nil, future, "Cancelled OnGracePeriod"},
+		{"over, but its webhook is late", chargebee.SubscriptionStatusNonRenewing, nil, past, "Cancelled Ended"},
+		{"cancelled", chargebee.SubscriptionStatusCancelled, nil, past, "Cancelled Ended"},
+		{"cancelled in its trial, with its customer", chargebee.SubscriptionStatusCancelled, future, past, "Cancelled Ended"},
+		{"paused", chargebee.SubscriptionStatusPaused, nil, nil, "Paused"},
+		{"not started", chargebee.SubscriptionStatusFuture, future, nil, ""},
+	} {
+		s := cashier.Subscription{ChargebeeStatus: test.status, TrialEndsAt: test.trialEndsAt, EndsAt: test.endsAt}
+		for name, check := range checks {
+			if got, want := check(s), slices.Contains(strings.Fields(test.want), name); got != want {
+				t.Errorf("%s: got %v for %s, want %v", test.name, got, name, want)
+			}
+		}
+	}
+}
+
+func TestSubscribedToPrice(t *testing.T) {
+	client, fake := newApp(t)
+	ada := createUser(t, client, "cb_ada")
+	fake.subscription = activeSubscription // To basic-monthly, with an addon.
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	assert := func(want bool, prices ...string) {
+		t.Helper()
+		if got, err := cashier.SubscribedToPrice(client.Context(), &ada, prices...); err != nil || got != want {
+			t.Errorf("got %v, %v for %v, want %v", got, err, prices, want)
+		}
+	}
+
+	assert(true, "basic-monthly")
+	assert(true, "basic-yearly", "basic-monthly")
+	assert(false, "pro-monthly")
+	assert(false, "support-monthly")
+	assert(false)
+
+	sendWebhook(client, "chargebee", "secret", customerDeleted).AssertOK()
+	assert(false, "basic-monthly")
 }
 
 func TestSubscribed(t *testing.T) {
