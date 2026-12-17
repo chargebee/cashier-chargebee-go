@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/chargebee/chargebee-go/v4"
 	"go.laravel.com/db"
@@ -13,8 +14,8 @@ import (
 // CancelSubscription cancels the subscription in Chargebee at the end of its
 // term, or of its trial. Until then it stays [Subscription.Valid], and EndsAt is
 // when it ends. Both s and its row are updated, without waiting for the webhook.
-// [RemoveScheduledCancellation] undoes it. To end it now, use
-// [CancelSubscriptionNow].
+// [RemoveScheduledCancellation] undoes it. To end it at
+// another time, use [CancelSubscriptionAt] or [CancelSubscriptionNow].
 //
 // It doesn't check whose subscription it is. Find s among the current user's
 // with [Subscriptions].
@@ -24,6 +25,30 @@ func CancelSubscription(ctx context.Context, s *Subscription) error {
 	response, err := From(ctx).Client().Subscription.CancelForItems(s.ChargebeeID, request)
 	if err != nil {
 		return fmt.Errorf("cashier: cancelling the Chargebee subscription: %w", err)
+	}
+
+	return saveEnd(ctx, s, response.Subscription)
+}
+
+// CancelSubscriptionAt cancels the subscription in Chargebee at a time in the
+// future. Until then it stays [Subscription.Valid], and renews if its term ends
+// first. Both s and its row are updated, without waiting for the webhook.
+// [RemoveScheduledCancellation] undoes it.
+//
+// If it ends partway through a term or a trial, the customer gets no credit for
+// the rest.
+//
+// Like [CancelSubscription], it doesn't check whose subscription it is.
+func CancelSubscriptionAt(ctx context.Context, s *Subscription, at time.Time) error {
+	request := &chargebee.SubscriptionCancelForItemsRequest{
+		CancelOption:                      chargebee.CancelOptionSpecificDate,
+		CancelAt:                          new(at.Unix()),
+		CreditOptionForCurrentTermCharges: chargebee.CreditOptionForCurrentTermChargesNone,
+	}
+	request.SetContext(ctx)
+	response, err := From(ctx).Client().Subscription.CancelForItems(s.ChargebeeID, request)
+	if err != nil {
+		return fmt.Errorf("cashier: scheduling the Chargebee subscription's cancellation: %w", err)
 	}
 
 	return saveEnd(ctx, s, response.Subscription)
