@@ -195,8 +195,8 @@ dates. They make no calls:
 - They update both `s` and its row, without waiting for the webhook.
 - `CancelSubscriptionNow` takes options. `cashier.CreditUnusedTime` gives credit in Chargebee, which isn't a card refund.
   `cashier.InvoiceUnbilledCharges` bills what's pending. Otherwise, the site's settings decide whether that's deleted.
-- `SwapSubscription` keeps the quantity and the trial, and removes addons. Chargebee refuses a plan from another product
-  family.
+- `SwapSubscription` keeps the trial, and the quantity unless the new plan has a flat fee. It removes addons. Chargebee
+  refuses a plan from another product family.
 - **Choose proration in `SwapSubscription` and `UpdateQuantity`.** `cashier.Prorate` charges for the rest of the term now,
   less credit for what's unused. With `cashier.NoProrate`, more seats, or a dearer plan with the same billing period, are free
   until the renewal, and a plan with another period is charged in full. Without either, the site's setting decides.

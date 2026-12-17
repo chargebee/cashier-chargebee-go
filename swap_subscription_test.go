@@ -3,6 +3,7 @@ package cashier_test
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -52,6 +53,40 @@ func TestSwappingASubscriptionsPlan(t *testing.T) {
 	}
 }
 
+func TestSwappingSendsAQuantityUnlessThePlanHasAFlatFee(t *testing.T) {
+	client, fake := newApp(t)
+	ada := createUser(t, client, "cb_ada")
+	fake.subscription = activeSubscription
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	stored := subscriptions(t, client, ada)[0]
+
+	for _, test := range []struct {
+		pricing  string
+		quantity int32
+		want     []string
+	}{
+		{"flat_fee", 1, nil},
+		{"flat_fee", 3, nil},
+		{"per_unit", 1, []string{"1"}},
+		{"per_unit", 3, []string{"3"}},
+		{"tiered", 0, []string{"1"}},
+	} {
+		s := stored
+		s.Quantity = test.quantity
+		fake.pricing = test.pricing
+		if err := cashier.SwapSubscription(client.Context(), &s, "pro"); err != nil {
+			t.Fatal(err)
+		}
+		last := len(fake.requests) - 1
+		if path := fake.requests[last-1].URL.Path; path != "/api/v2/item_prices/pro" {
+			t.Errorf("got a request to %s before the change, want the new plan's", path)
+		}
+		if got := fake.forms[last]["subscription_items[quantity][0]"]; !slices.Equal(got, test.want) {
+			t.Errorf("%s from %d: got quantity %v, want %v", test.pricing, test.quantity, got, test.want)
+		}
+	}
+}
+
 func TestSwappingWithAProrationChoice(t *testing.T) {
 	client, fake := newApp(t)
 	ada := createUser(t, client, "cb_ada")
@@ -89,9 +124,6 @@ func TestSwappingKeepsOnlyATrialThatHasTimeLeft(t *testing.T) {
 		}
 		if got := form.Get("trial_end"); got != want {
 			t.Errorf("got trial_end %q with %v left, want %q", got, left, want)
-		}
-		if form.Has("subscription_items[quantity][0]") {
-			t.Error("sent a quantity of 1, which Chargebee refuses for flat-fee plans")
 		}
 	}
 }

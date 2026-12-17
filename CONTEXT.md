@@ -76,7 +76,8 @@ Each of these was seen on a real test site in December 2026. Check again before 
 
 - A plan can only change within its item family.
 - Changing the plan without `trial_end` ends the trial. Changing the quantity doesn't.
-- Updating a flat-fee plan with a quantity is refused.
+- A flat-fee plan is refused with a quantity, and any other is refused without one. `SwapSubscription` looks up the new plan
+  to know which it is.
 - Without proration, more seats, or a dearer plan with the same billing period, are free until the next renewal.
 - A trial that's over ignores a new `trial_end`. One that's set to cancel fails with "Billing cycle cannot be lesser than 1".
 - Cancelling now without `unbilled_charges_option` or `credit_option_for_current_term_charges` uses the site's settings.

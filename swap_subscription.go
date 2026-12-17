@@ -14,7 +14,8 @@ import (
 // item price ID. Both s and its row are updated, without waiting for the
 // webhook.
 //
-// The quantity and the rest of a trial are kept. Addons and charges are removed.
+// The rest of a trial is kept, and so is the quantity, unless the new plan has a
+// flat fee. Addons and charges are removed.
 // A scheduled cancellation is undone, so the subscription renews. Chargebee
 // refuses a plan from another product family.
 //
@@ -27,9 +28,13 @@ import (
 // Like [CancelSubscription], it doesn't check whose subscription it is.
 func SwapSubscription(ctx context.Context, s *Subscription, plan string, options ...UpdateOption) error {
 	item := &chargebee.SubscriptionUpdateForItemsSubscriptionItem{ItemPriceId: plan}
-	// Chargebee's default is 1, and it refuses any quantity for a flat-fee plan.
-	if s.Quantity > 1 {
-		item.Quantity = new(s.Quantity)
+	// Chargebee refuses a quantity for a flat-fee plan, and needs one for any other.
+	flat, err := hasFlatFee(ctx, plan)
+	if err != nil {
+		return err
+	}
+	if !flat {
+		item.Quantity = new(max(s.Quantity, 1))
 	}
 	request := &chargebee.SubscriptionUpdateForItemsRequest{
 		SubscriptionItems: []*chargebee.SubscriptionUpdateForItemsSubscriptionItem{item},
@@ -44,6 +49,20 @@ func SwapSubscription(ctx context.Context, s *Subscription, plan string, options
 	}
 
 	return updateSubscription(ctx, s, request, "plan")
+}
+
+func hasFlatFee(ctx context.Context, plan string) (bool, error) {
+	request := &chargebee.ItemPriceRetrieveRequest{Id: plan}
+	request.SetContext(ctx)
+	response, err := From(ctx).Client().ItemPrice.Retrieve(request)
+	if err != nil {
+		return false, fmt.Errorf("cashier: retrieving the Chargebee plan: %w", err)
+	}
+	if response.ItemPrice == nil {
+		return false, errors.New("cashier: Chargebee's response has no item price")
+	}
+
+	return response.ItemPrice.PricingModel == chargebee.PricingModelFlatFee, nil
 }
 
 // updateSubscription sends a change of the subscription's plan, quantity, or
