@@ -38,7 +38,8 @@ func (b *Billable) billable() *Billable {
 // describes its customer.
 type Model interface {
 	// ChargebeeCustomer returns the details that the model's customer is
-	// created with, and that [SyncCustomer] updates.
+	// created with, and that [SyncCustomer] updates. For custom fields,
+	// implement [CustomFielder].
 	ChargebeeCustomer() *chargebee.CustomerCreateRequest
 
 	billable() *Billable
@@ -67,6 +68,7 @@ func createAsCustomer[T any](ctx context.Context, m *T, idempotencyKey string) (
 	}
 
 	request := billable.ChargebeeCustomer()
+	addCustomFields(request, billable)
 	request.SetContext(ctx)
 	if idempotencyKey != "" {
 		request.SetIdempotencyKey(idempotencyKey)
