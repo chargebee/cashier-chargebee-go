@@ -451,6 +451,19 @@ If your billable model isn't in `users`, set its table:
 cashier.New[models.Team](func(cfg *cashier.Config) { cfg.Table = "teams" })
 ```
 
+## AI coding agents
+
+The package has an [Agent Skill](.agents/skills/cashier-chargebee-go/SKILL.md) that teaches coding agents to use it. Copy it
+into your application, next to Laravel's own:
+
+```shell
+mkdir -p .agents/skills/cashier-chargebee-go
+cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/.agents/skills/cashier-chargebee-go/SKILL.md" \
+  > .agents/skills/cashier-chargebee-go/SKILL.md
+```
+
+Then list `cashier-chargebee-go` under Skills in `AGENTS.md`. Copy it again when you update the package.
+
 ## Testing
 
 ```shell

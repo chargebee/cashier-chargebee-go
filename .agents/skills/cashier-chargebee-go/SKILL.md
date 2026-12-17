@@ -1,0 +1,314 @@
+---
+name: cashier-chargebee-go
+description: Adds Chargebee billing to Laravel for Go applications with github.com/chargebee/cashier-chargebee-go. Use when working with customers, checkout, plans, trials, coupons, subscriptions, invoices, payments, the billing portal, or Chargebee webhooks in a Go app that imports this package, or when porting code from Cashier for PHP.
+---
+
+# Cashier for Chargebee (Laravel for Go)
+
+The package is `cashier`, for the official Laravel for Go (`go.laravel.com`), not Goravel. `chargebee` below is the SDK,
+`github.com/chargebee/chargebee-go/v4`, and needs Product Catalog 2.0 (item prices, not `plan_id`).
+
+Never guess its API from Cashier for PHP: the names and behaviour differ. Check the installed version:
+
+```shell
+go doc -all github.com/chargebee/cashier-chargebee-go
+cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/README.md"
+```
+
+## Rules
+
+1. **Check ownership.** Functions that take a `*cashier.Subscription` don't check whose it is. Find it among
+   `cashier.Subscriptions(ctx, user)`, never by an ID from the request alone.
+2. **Only sell allowed plans.** Check an item price ID from the browser against your own list before a checkout or swap.
+3. **Check `cashier.Subscribed` before a checkout.** Each checkout starts another subscription.
+4. **Webhooks decide access, not the return URL.** Anyone can visit the URL. A new subscription is saved when its webhook
+   arrives, often seconds later, so a page may need to poll.
+5. **Don't store links.** Create one for each visit and redirect to it. With Inertia, use `inertia.Location(link)`.
+6. **Local or remote:** `Subscriptions`, `Subscribed`, and `Valid` read the database. Everything else that returns an error
+   calls Chargebee, so handle failures, and load slow parts such as invoices with `inertia.Defer`.
+7. **Amounts** are in the currency's smallest unit, such as cents.
+8. **Don't call Chargebee about one customer in parallel.** It answers `429`.
+
+## Set up
+
+1. `go get github.com/chargebee/cashier-chargebee-go`
+2. In `.env`. The app doesn't start without the first two, and every webhook gets a `401` without the last two:
+
+   ```ini
+   CHARGEBEE_SITE=acme-test
+   CHARGEBEE_API_KEY=
+   CHARGEBEE_REGION=us
+   CASHIER_WEBHOOK_USERNAME=chargebee
+   CASHIER_WEBHOOK_PASSWORD=
+   ```
+
+   The region is `us`, `eu`, or `au`. Only `cashier:listen-webhook` uses it.
+3. In `bootstrap/app.go`: `Packages: []laravel.Package{cashier.New[models.User]()},`. For a table other than `users`:
+   `cashier.New[models.Team](func(cfg *cashier.Config) { cfg.Table = "teams" })`
+4. Make the model billable, as below. It needs an `int64` ID.
+5. `laravel migrate` adds `chargebee_id` to the table, and creates `subscriptions`. Don't write these migrations yourself.
+6. Run a queue worker (`laravel dev` starts one). It creates the customers.
+
+```go
+// models/user.go
+type User struct {
+	ID    int64   `json:"id"`
+	Name  string  `json:"name"`
+	Email string  `json:"email"`
+	Phone string  `json:"phone"`
+	Tier  *string `json:"tier"`
+	cashier.Billable
+}
+
+// Required. Sent when the customer is created, and by cashier.SyncCustomer.
+func (u *User) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
+	return &chargebee.CustomerCreateRequest{FirstName: u.Name, Email: u.Email, Phone: u.Phone}
+}
+
+// Optional: custom fields, which must exist in Chargebee. It ignores unknown
+// names without an error. An empty value clears the field, so leave out nil.
+func (u *User) ChargebeeCustomFields() map[string]string {
+	if u.Tier == nil {
+		return nil
+	}
+
+	return map[string]string{"cf_tier": *u.Tier}
+}
+
+// Optional: the columns to update when the customer changes in Chargebee.
+// Including email lets anyone who edits customers there change a login.
+func (u *User) FromChargebeeCustomer(customer *chargebee.Customer) db.Values {
+	return db.Values{"phone": customer.Phone, "tier": customer.CustomFields.Get("cf_tier")}
+}
+
+var (
+	_ cashier.CustomFielder    = (*User)(nil)
+	_ cashier.CustomerReceiver = (*User)(nil)
+)
+```
+
+## Customers
+
+- `model.Create` queues a job that creates the customer, so `ChargebeeID` is nil for a moment. `db.Table` inserts, and
+  seeders with `WithoutEvents`, don't create one.
+- `cashier.CreateAsCustomer(ctx, &user)` is for users from before the package was installed.
+- `cashier.SyncCustomer(ctx, &user)` sends changes. Nothing syncs by itself, so call it after `model.Update`.
+- `SyncCustomer` doesn't send billing addresses or VAT numbers. Use the SDK's `Customer.UpdateBillingInfo`.
+- When a customer is deleted in Chargebee, the user stays. Their `chargebee_id` becomes null, and their subscriptions
+  `cancelled`.
+
+## Checkout, trials, and coupons
+
+```go
+// Subscribe opens Chargebee's checkout for a plan.
+func Subscribe(r *web.Request) *web.Response {
+	var form struct {
+		Plan   string `json:"plan"`
+		Coupon string `json:"coupon"`
+	}
+	if err := r.ValidateInto(&form); err != nil {
+		return web.Fail(err)
+	}
+	if !slices.Contains(plansForSale, form.Plan) {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	user := models.CurrentUser(r)
+	subscriptions, err := cashier.Subscriptions(r, user)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if slices.ContainsFunc(subscriptions, cashier.Subscription.Valid) {
+		return web.RedirectRoute("dashboard") // They're subscribed.
+	}
+
+	returnURL, err := urls.Route(r, "dashboard")
+	if err != nil {
+		return web.Fail(err)
+	}
+	checkout := cashier.Checkout{ItemPriceIDs: []string{form.Plan}, ReturnURL: returnURL}
+	if len(subscriptions) == 0 { // Nothing else stops a second trial.
+		checkout.TrialEnd = time.Now().AddDate(0, 0, 14)
+	}
+	if form.Coupon != "" {
+		checkout.CouponIDs = []string{form.Coupon}
+	}
+
+	link, err := checkout.URL(r, user)
+	switch {
+	case errors.Is(err, cashier.ErrInvalidCoupon): // Unknown, expired, used up, or not for this plan.
+		inertia.Flash(r, "checkoutError", "That coupon doesn't work for this plan.")
+		return web.RedirectRoute("plans")
+	case errors.Is(err, cashier.ErrCustomerNotFound): // The job hasn't run yet.
+		inertia.Flash(r, "checkoutError", "Try again in a moment.")
+		return web.RedirectRoute("plans")
+	case err != nil:
+		return web.Fail(err)
+	}
+
+	return inertia.Location(link)
+}
+```
+
+- `ItemPriceIDs` is the plan's item price, then any addons and charges, one of each.
+- `cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly")` is shorter without a trial or a coupon.
+- Without `TrialEnd`, the plan's own trial applies.
+- Chargebee refuses two coupons of the same type, with an error that isn't `ErrInvalidCoupon`.
+- To show a discount before the checkout, use the SDK's `Estimate.CreateSubItemEstimate` for each plan. Its variant for a
+  customer can't run in parallel.
+
+## Subscriptions
+
+`cashier.Subscriptions(ctx, user)` returns them newest first. Use `Valid()` to decide access, rather than comparing
+statuses. A user with unpaid invoices can still be valid.
+
+| Field | Meaning |
+| --- | --- |
+| `ChargebeeStatus` | `active`, `in_trial`, `non_renewing` (set to cancel), `paused`, `cancelled`, or `future` |
+| `ChargebeePrice`, `Quantity` | The plan's item price ID. Addons and charges aren't stored. |
+| `TrialEndsAt` | When the trial ends or ended, or nil |
+| `EndsAt` | When it ends or ended, or nil if it renews |
+
+| Call | What it does |
+| --- | --- |
+| `CancelSubscription(ctx, &s)` | Cancels at the end of the term or trial. The user keeps access until then. |
+| `RemoveScheduledCancellation(ctx, &s)` | Undoes that before it ends |
+| `CancelSubscriptionNow(ctx, &s)` | Ends it now, for good. No credit, and unpaid invoices stay due. |
+| `SwapSubscription(ctx, &s, plan)` | Switches plan now, and may charge now. Undoes a scheduled cancellation. |
+
+- They update both `s` and its row, without waiting for the webhook.
+- `CancelSubscriptionNow` takes options. `cashier.CreditUnusedTime` gives credit in Chargebee, which isn't a card refund.
+  `cashier.InvoiceUnbilledCharges` bills what's pending. Otherwise, the site's settings decide whether that's deleted.
+- `SwapSubscription` keeps the quantity and the trial, and removes addons. Chargebee refuses a plan from another product
+  family. The site's proration setting decides whether unused time is credited.
+- Ask users to confirm each of these, and say what it costs.
+
+```go
+// Cancel cancels one of the user's subscriptions at the end of its term.
+func Cancel(r *web.Request) *web.Response {
+	id, err := r.PathInt("subscription")
+	if err != nil {
+		return web.Fail(err)
+	}
+	subscriptions, err := cashier.Subscriptions(r, models.CurrentUser(r))
+	if err != nil {
+		return web.Fail(err)
+	}
+	i := slices.IndexFunc(subscriptions, func(s cashier.Subscription) bool { return s.ID == id })
+	if i < 0 {
+		return web.Abort(http.StatusNotFound)
+	}
+	if s := &subscriptions[i]; s.EndsAt == nil {
+		if err := cashier.CancelSubscription(r, s); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	return web.RedirectRoute("dashboard")
+}
+```
+
+## Invoices, payments, and the portal
+
+| Call | Notes |
+| --- | --- |
+| `Invoices(ctx, &user)` | The latest 24, as `*chargebee.Invoice`. Check `Status`: they may be unpaid or voided. |
+| `InvoicePDFURL(ctx, &user, id)` | Checks that it's the user's, and returns `ErrInvoiceNotFound` if not |
+| `PaymentURL(ctx, &user, returnURL)` | Where the user pays everything they owe |
+| `BillingPortalURL(ctx, &user, returnURL)` | Where they manage cards and billing. The link works once, within an hour. |
+
+- `PaymentURL` accepts a return URL only on port 80, 443, 8080, or 8443. For `http://localhost:8000`, pass `""` and open the
+  link in a new tab. The checkout and the portal take any port.
+- The portal fails with `portal_access_disabled_for_api` until **Allow access to customer portal via API** is on, in the
+  Chargebee site's portal settings.
+
+## Webhooks
+
+The package adds `POST /chargebee/webhook`, with basic auth, and handles customers being changed or deleted, and
+subscriptions being created, changed, renewed, paused, or cancelled. Don't write your own route.
+
+- **In development:** run `laravel cashier:listen-webhook` beside the app. It needs the Chargebee CLI, from
+  `npm install -g @chargebee/cli`, version 1.5.7 or later. It forwards to the webhook on `APP_URL`, or on
+  `http://localhost:8000`.
+- **In production:** add the webhook in Chargebee, with the same username and password, and API version V2.
+- **"Ready!", but no events:** `CHARGEBEE_REGION` is wrong. **`401`:** restart the app after changing `.env`.
+
+For other events, add a listener for `cashier.WebhookReceived`. An event may arrive late, out of order, or twice. If the
+listener returns an error, Chargebee sends it again.
+
+```go
+func HandleChargebee(ctx context.Context, e cashier.WebhookReceived) error {
+	if e.Type != chargebee.EventTypePaymentFailed {
+		return nil
+	}
+	var failed webhook.PaymentFailedEvent // github.com/chargebee/chargebee-go/v4/webhook
+
+	return json.Unmarshal(e.Payload, &failed)
+}
+```
+
+## Other Chargebee calls
+
+Use the SDK's client, and pass on the context:
+
+```go
+func retrieveCoupon(ctx context.Context, id string) (*chargebee.Coupon, error) {
+	request := &chargebee.CouponRetrieveRequest{Id: id}
+	request.SetContext(ctx)
+	response, err := cashier.From(ctx).Client().Coupon.Retrieve(request)
+	if err != nil {
+		return nil, err // A *chargebee.Error, with APIErrorCode and Param.
+	}
+
+	return response.Coupon, nil
+}
+```
+
+Chargebee's API docs are Markdown if you add `.md` to a page's URL, such as
+`https://apidocs.chargebee.com/docs/api/subscriptions/cancel-subscription-for-items.md`.
+
+## Testing
+
+Never call a real site from tests. Point the package at a fake server. The SDK builds the host as `<site>.<domain>`:
+
+```go
+func withChargebee(t *testing.T, answer func(r *http.Request) string) *laraveltest.Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(answer(r)))
+	}))
+	t.Cleanup(server.Close)
+	site, domain, _ := strings.Cut(strings.TrimPrefix(server.URL, "http://"), ".")
+
+	return tests.New(t, laraveltest.Env(map[string]string{
+		"CHARGEBEE_SITE": site, "CHARGEBEE_DOMAIN": domain, "CHARGEBEE_PROTOCOL": "http",
+	}))
+}
+```
+
+- Create users with `ChargebeeID: new("cb_ada")`, which also stops the job from creating a customer.
+- Insert subscriptions with `model.Create(ctx, &cashier.Subscription{UserID: user.ID, ...})`.
+- For a webhook, post `{"api_version":"v2","event_type":"customer_changed","content":{"customer":{"id":"cb_ada"}}}` with
+  `SetBasicAuth`. The package then retrieves the customer or subscription, so the fake must answer that too.
+- Set `CustomFields: &chargebee.CustomFields{}` on a `chargebee.Customer` that you build yourself, or `Get` panics.
+
+## From Cashier for PHP
+
+| PHP | Go |
+| --- | --- |
+| `createAsChargebeeCustomer()` | `cashier.CreateAsCustomer`, but new users get one automatically |
+| `syncChargebeeCustomerDetails()` | `cashier.SyncCustomer` |
+| `newSubscription(...)->checkout()` | `cashier.CheckoutURL` or `cashier.Checkout` |
+| `trialDays()`, `withCoupons()` | `Checkout.TrialEnd`, `Checkout.CouponIDs` |
+| `subscribed()`, `subscriptions` | `cashier.Subscribed`, `cashier.Subscriptions` |
+| `cancel()`, `cancelNow()` | `cashier.CancelSubscription`, `cashier.CancelSubscriptionNow` |
+| `resume()` | It un-pauses in PHP. To undo a cancellation, use `cashier.RemoveScheduledCancellation`. |
+| `swap()` | `cashier.SwapSubscription` |
+| `invoices()`, `downloadInvoice()` | `cashier.Invoices`, `cashier.InvoicePDFURL` |
+| `billingPortalUrl()` | `cashier.BillingPortalURL` |
+
+**Not in the package:** creating subscriptions without the checkout, cancelling on a date, pausing, extending trials,
+changing quantities, changing addons, coupons on existing subscriptions, managing saved cards, one-time charges, refunds,
+usage-based billing, feature access, credit balances, tax options, and guest checkout. Say so, and use the SDK's client
+rather than inventing a method. The webhook updates the `subscriptions` table afterwards.
