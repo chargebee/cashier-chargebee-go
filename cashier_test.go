@@ -45,6 +45,7 @@ type fakeChargebee struct {
 	status       int
 	customer     string
 	subscription string
+	refusal      string            // The body of a 400 response to every request, if set.
 	env          map[string]string // Settings that connect an application to it.
 	requests     []*http.Request
 	forms        []url.Values
@@ -59,6 +60,11 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.forms = append(f.forms, form)
 
 	w.Header().Set("Content-Type", "application/json")
+	if f.refusal != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, f.refusal)
+		return
+	}
 	w.WriteHeader(f.status)
 	if f.status == http.StatusNotFound {
 		io.WriteString(w, `{"message":"not found","type":"invalid_request","api_error_code":"resource_not_found","http_status_code":404}`)
