@@ -73,12 +73,70 @@ if err := model.Update(ctx, &user, db.Values{"name": name, "email": email}); err
 customer, err := cashier.SyncCustomer(ctx, &user)
 ```
 
-It sends the name, email, phone, company, locale, and metadata that `ChargebeeCustomer` returns. Nothing syncs
-automatically.
+It sends what `ChargebeeCustomer` returns, and [custom fields](#adding-your-own-fields). Nothing syncs automatically.
 
 - Empty fields keep their value in Chargebee, except that a user with only a first or last name clears the other one.
-- Billing addresses aren't synced. Use the SDK's `Customer.UpdateBillingInfo`.
+- Billing addresses and VAT numbers aren't synced. Use the SDK's `Customer.UpdateBillingInfo`.
 - It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`, or their customer was deleted.
+
+### Adding your own fields
+
+Your `users` table can have any columns you like. The package uses only `id` and `chargebee_id`, and sends only what your
+model's methods return. This example adds three columns: one that Chargebee has a field for, one that you made a custom
+field for, and one that stays in your application.
+
+1. Run `laravel make:migration add_profile_to_users_table`, add the columns, and run `laravel migrate`:
+
+   ```go
+   return schema.Alter(ctx, "users", func(table *schema.Blueprint) {
+   	table.String("phone").Default("")
+   	table.String("tier").Default("")
+   	table.String("theme").Default("")
+   })
+   ```
+
+2. Add them to the model, and return the ones for Chargebee:
+
+   ```go
+   type User struct {
+   	// ...
+   	Phone string `json:"phone"`
+   	Tier  string `json:"tier"`
+   	Theme string `json:"theme"` // Only in your table.
+   }
+
+   func (u *User) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
+   	return &chargebee.CustomerCreateRequest{FirstName: u.Name, Email: u.Email, Phone: u.Phone}
+   }
+
+   var _ cashier.CustomFielder = (*User)(nil)
+
+   func (u *User) ChargebeeCustomFields() map[string]string {
+   	return map[string]string{"cf_tier": u.Tier}
+   }
+   ```
+
+3. To also take changes made in Chargebee, return them from [`FromChargebeeCustomer`](#changes-made-in-chargebee):
+
+   ```go
+   values["phone"] = customer.Phone
+   values["tier"] = customer.CustomFields.Get("cf_tier")
+   ```
+
+Both methods are used when the customer is created and by `SyncCustomer`.
+
+| Where the data goes | How |
+| --- | --- |
+| A field that Chargebee has | Return it from `ChargebeeCustomer` |
+| A custom field | Create it in Chargebee for customers, then return it from `ChargebeeCustomFields`. An empty value clears it. |
+| Chargebee, without creating a field | Put it in `MetaData` in `ChargebeeCustomer`. Each sync replaces all of the customer's metadata. |
+| Only your table | Nothing to do |
+
+- Check the spelling of custom fields. Chargebee ignores a name that it doesn't know, without an error.
+- If you already have users, their new column is empty, and syncing it would clear what Chargebee has. Make the column
+  nullable, and leave the custom field out of the map while it's `nil`.
+- In tests, set `CustomFields: &chargebee.CustomFields{}` on a `chargebee.Customer` that you make yourself. Without it, the
+  SDK panics when you read one. Customers from Chargebee always have it.
 
 ## Checkout
 

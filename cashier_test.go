@@ -45,6 +45,7 @@ type fakeChargebee struct {
 	status       int
 	customer     string
 	subscription string
+	env          map[string]string // Settings that connect an application to it.
 	requests     []*http.Request
 	forms        []url.Values
 }
@@ -105,7 +106,7 @@ func newApp(t testing.TB, with ...laraveltest.Option) (*laraveltest.Client, *fak
 	// The SDK builds the host as <site>.<domain>.
 	site, domain, _ := strings.Cut(strings.TrimPrefix(server.URL, "http://"), ".")
 
-	with = append([]laraveltest.Option{laraveltest.Env(map[string]string{
+	fake.env = map[string]string{
 		"DATABASE_URL":             "sqlite::memory:",
 		"QUEUE_CONNECTION":         "sync",
 		"CHARGEBEE_SITE":           site,
@@ -114,7 +115,8 @@ func newApp(t testing.TB, with ...laraveltest.Option) (*laraveltest.Client, *fak
 		"CHARGEBEE_API_KEY":        "test_key",
 		"CASHIER_WEBHOOK_USERNAME": "chargebee",
 		"CASHIER_WEBHOOK_PASSWORD": "secret",
-	}), laraveltest.RefreshDatabase}, with...)
+	}
+	with = append([]laraveltest.Option{laraveltest.Env(fake.env), laraveltest.RefreshDatabase}, with...)
 
 	client := laraveltest.New(t, laravel.Options{
 		Drivers: []db.Driver{sqlite.Driver},
