@@ -75,6 +75,17 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"subscription":`+f.subscription+`}`)
 		return
 	}
+	switch r.URL.Path {
+	case "/api/v2/invoices":
+		io.WriteString(w, `{"list":[{"invoice":{"id":"inv_2","total":70000}},{"invoice":{"id":"inv_1"}}]}`)
+		return
+	case "/api/v2/invoices/inv_1":
+		io.WriteString(w, `{"invoice":{"id":"inv_1","customer_id":"cb_ada"}}`)
+		return
+	case "/api/v2/invoices/inv_1/pdf":
+		io.WriteString(w, `{"download":{"download_url":"https://acme-test.chargebee.com/invoice.pdf"}}`)
+		return
+	}
 	if r.URL.Path == "/api/v2/portal_sessions" {
 		io.WriteString(w, `{"portal_session":{"access_url":"https://acme-test.chargebee.com/portal/access/abc"}}`)
 		return
