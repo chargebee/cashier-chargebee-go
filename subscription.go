@@ -61,6 +61,46 @@ func (s Subscription) Valid() bool {
 	}
 }
 
+// OnTrial reports whether the subscription is [Subscription.Valid] and in its
+// trial, even if it's set to cancel.
+func (s Subscription) OnTrial() bool {
+	return s.Valid() && s.TrialEndsAt != nil && s.TrialEndsAt.After(time.Now())
+}
+
+// HasExpiredTrial reports whether the subscription had a trial that's over.
+func (s Subscription) HasExpiredTrial() bool {
+	return s.TrialEndsAt != nil && !s.TrialEndsAt.After(time.Now())
+}
+
+// Recurring reports whether the subscription is [Subscription.Valid], past any
+// trial, and will renew.
+func (s Subscription) Recurring() bool {
+	return s.Valid() && !s.OnTrial() && !s.Cancelled()
+}
+
+// Cancelled reports whether the subscription was cancelled, including one that
+// hasn't ended yet. See [Subscription.OnGracePeriod] and [Subscription.Ended].
+func (s Subscription) Cancelled() bool {
+	return s.EndsAt != nil || s.ChargebeeStatus == chargebee.SubscriptionStatusCancelled
+}
+
+// OnGracePeriod reports whether the subscription is cancelled but still
+// [Subscription.Valid], until EndsAt. [RemoveScheduledCancellation] keeps it.
+func (s Subscription) OnGracePeriod() bool {
+	return s.Valid() && s.Cancelled()
+}
+
+// Ended reports whether the subscription is cancelled and over.
+func (s Subscription) Ended() bool {
+	return s.ChargebeeStatus == chargebee.SubscriptionStatusCancelled || s.EndsAt != nil && !s.EndsAt.After(time.Now())
+}
+
+// Paused reports whether the subscription is paused. It isn't
+// [Subscription.Valid].
+func (s Subscription) Paused() bool {
+	return s.ChargebeeStatus == chargebee.SubscriptionStatusPaused
+}
+
 // Subscribed reports whether the model has a [Subscription.Valid] subscription,
 // from the application's database.
 func Subscribed[T any, PT interface {
@@ -70,6 +110,21 @@ func Subscribed[T any, PT interface {
 	subscriptions, err := Subscriptions(ctx, m)
 
 	return slices.ContainsFunc(subscriptions, Subscription.Valid), err
+}
+
+// SubscribedToPrice reports whether the model has a [Subscription.Valid]
+// subscription to a plan with one of the item price IDs, from the application's
+// database. A plan often has several, such as monthly and yearly. Addons and
+// charges don't count.
+func SubscribedToPrice[T any, PT interface {
+	*T
+	Model
+}](ctx context.Context, m PT, itemPriceIDs ...string) (bool, error) {
+	subscriptions, err := Subscriptions(ctx, m)
+
+	return slices.ContainsFunc(subscriptions, func(s Subscription) bool {
+		return s.Valid() && slices.Contains(itemPriceIDs, s.ChargebeePrice)
+	}), err
 }
 
 // checkKey returns an error if the model's ID doesn't fit in the subscriptions

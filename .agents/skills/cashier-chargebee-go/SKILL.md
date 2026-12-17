@@ -24,8 +24,8 @@ cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/READM
 4. **Webhooks decide access, not the return URL.** Anyone can visit the URL. A new subscription is saved when its webhook
    arrives, often seconds later, so a page may need to poll.
 5. **Don't store links.** Create one for each visit and redirect to it. With Inertia, use `inertia.Location(link)`.
-6. **Local or remote:** `Subscriptions`, `Subscribed`, and `Valid` read the database. Everything else that returns an error
-   calls Chargebee, so handle failures, and load slow parts such as invoices with `inertia.Defer`.
+6. **Local or remote:** `Subscriptions`, `Subscribed`, and `SubscribedToPrice` read the database. Everything else that
+   returns an error calls Chargebee, so handle failures, and load slow parts such as invoices with `inertia.Defer`.
 7. **Amounts** are in the currency's smallest unit, such as cents.
 8. **Don't call Chargebee about one customer in parallel.** It answers `429`.
 
@@ -159,8 +159,20 @@ func Subscribe(r *web.Request) *web.Response {
 
 ## Subscriptions
 
-`cashier.Subscriptions(ctx, user)` returns them newest first. Use `Valid()` to decide access, rather than comparing
-statuses. A user with unpaid invoices can still be valid.
+`cashier.Subscriptions(ctx, user)` returns them newest first. Use its methods rather than comparing statuses and
+dates. They make no calls:
+
+| Method | True when it's |
+| --- | --- |
+| `Valid()` | Active, in a trial, or cancelled with time left. Use it to decide access. |
+| `OnTrial()`, `HasExpiredTrial()` | In its trial, even if it's set to cancel, or past one that it had |
+| `Recurring()` | Valid, past any trial, and going to renew |
+| `Cancelled()` | Cancelled, whether or not it's over |
+| `OnGracePeriod()`, `Ended()` | Cancelled with time left, or cancelled and over |
+| `Paused()` | Paused, which isn't valid |
+
+- `cashier.Subscribed(ctx, user)` is whether any is valid. A user with unpaid invoices can still be.
+- `cashier.SubscribedToPrice(ctx, user, "pro-usd-monthly", "pro-usd-yearly")` is whether any valid one is to those plans.
 
 | Field | Meaning |
 | --- | --- |
@@ -198,7 +210,7 @@ func Cancel(r *web.Request) *web.Response {
 	if i < 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	if s := &subscriptions[i]; s.EndsAt == nil {
+	if s := &subscriptions[i]; !s.Cancelled() {
 		if err := cashier.CancelSubscription(r, s); err != nil {
 			return web.Fail(err)
 		}
@@ -302,6 +314,9 @@ func withChargebee(t *testing.T, answer func(r *http.Request) string) *laravelte
 | `newSubscription(...)->checkout()` | `cashier.CheckoutURL` or `cashier.Checkout` |
 | `trialDays()`, `withCoupons()` | `Checkout.TrialEnd`, `Checkout.CouponIDs` |
 | `subscribed()`, `subscriptions` | `cashier.Subscribed`, `cashier.Subscriptions` |
+| `subscribedToPrice()`, `onPrice()` | `cashier.SubscribedToPrice` |
+| `subscribedToProduct()` | Not stored. Pass all the product's item prices to `cashier.SubscribedToPrice`. |
+| `canceled()`, `onTrial()`, `onGracePeriod()` | The same methods on `cashier.Subscription`, but `Cancelled()` has two Ls |
 | `cancel()`, `cancelNow()` | `cashier.CancelSubscription`, `cashier.CancelSubscriptionNow` |
 | `resume()` | It un-pauses in PHP. To undo a cancellation, use `cashier.RemoveScheduledCancellation`. |
 | `swap()` | `cashier.SwapSubscription` |

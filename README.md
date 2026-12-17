@@ -210,7 +210,24 @@ subscribed, err := cashier.Subscribed(ctx, &user)
 ```
 
 It's true if any of their subscriptions is active, in a trial, or cancelled with time left in its term. Paused ones don't
-count. To check a single subscription, call its `Valid` method.
+count. To check that it's to certain plans, pass their item price IDs:
+
+```go
+pro, err := cashier.SubscribedToPrice(ctx, &user, "pro-usd-monthly", "pro-usd-yearly")
+```
+
+To check a single subscription, call its methods:
+
+| Method | True when it's |
+| --- | --- |
+| `Valid` | Active, in a trial, or cancelled with time left |
+| `OnTrial` | In its trial, even if it's set to cancel |
+| `HasExpiredTrial` | Past a trial that it had |
+| `Recurring` | Valid, past any trial, and going to renew |
+| `Cancelled` | Cancelled, whether or not it's over |
+| `OnGracePeriod` | Cancelled, with time left. It can still be kept. |
+| `Ended` | Cancelled and over |
+| `Paused` | Paused |
 
 To cancel a subscription at the end of its term, or of its trial:
 
