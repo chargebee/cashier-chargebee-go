@@ -41,11 +41,12 @@ func (u *User) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
 
 // fakeChargebee records the requests it receives and answers with status.
 type fakeChargebee struct {
-	mu       sync.Mutex
-	status   int
-	customer string
-	requests []*http.Request
-	forms    []url.Values
+	mu           sync.Mutex
+	status       int
+	customer     string
+	subscription string
+	requests     []*http.Request
+	forms        []url.Values
 }
 
 func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +69,10 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/v2/hosted_pages/checkout_new_for_items" {
 		io.WriteString(w, `{"hosted_page":{"url":"https://acme-test.chargebee.com/pages/v4/abc"}}`)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v2/subscriptions/") {
+		io.WriteString(w, `{"subscription":`+f.subscription+`}`)
 		return
 	}
 	if r.URL.Path == "/api/v2/portal_sessions" {

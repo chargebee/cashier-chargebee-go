@@ -17,3 +17,22 @@ func addChargebeeID(table string) db.Migration {
 		},
 	}
 }
+
+func createSubscriptions() db.Migration {
+	return db.Migration{
+		Name: "2026_12_17_000001_create_subscriptions_table",
+		Run: func(ctx context.Context) error {
+			return schema.Create(ctx, "subscriptions", func(t *schema.Blueprint) {
+				t.ID()
+				t.ForeignID("user_id").Index()
+				t.String("chargebee_id").Unique()
+				t.String("chargebee_status")
+				t.String("chargebee_price")
+				t.Integer("quantity")
+				t.Timestamp("trial_ends_at").Nullable()
+				t.Timestamp("ends_at").Nullable()
+				t.Timestamps()
+			})
+		},
+	}
+}

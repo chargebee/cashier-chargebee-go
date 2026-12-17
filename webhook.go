@@ -50,19 +50,30 @@ func (c *Cashier) handleWebhook(r *web.Request) *web.Response {
 		return web.Abort(http.StatusBadRequest)
 	}
 
-	handlers := map[chargebee.EventType]func(ctx context.Context, customerID string) error{
-		chargebee.EventTypeCustomerChanged: c.updateFromCustomer,
-		chargebee.EventTypeCustomerDeleted: c.unlinkCustomer,
+	// A malformed body leaves the ID empty.
+	var e struct {
+		Content struct {
+			Customer, Subscription struct{ ID string }
+		}
 	}
-	if handle, ok := handlers[eventType]; ok {
-		// Both events have the customer in the same place.
-		var e webhook.CustomerChangedEvent
-		if err := json.Unmarshal(body, &e); err != nil || e.Content == nil || e.Content.Customer == nil || e.Content.Customer.Id == "" {
-			slog.WarnContext(r, "Rejected a Chargebee webhook without a customer.", "type", eventType, "event", e.Id, "error", err)
+	_ = json.Unmarshal(body, &e)
+	var handle func(ctx context.Context, id string) error
+	var id string
+	switch eventType {
+	case chargebee.EventTypeCustomerChanged:
+		handle, id = c.updateFromCustomer, e.Content.Customer.ID
+	case chargebee.EventTypeCustomerDeleted:
+		handle, id = c.unlinkCustomer, e.Content.Customer.ID
+	case chargebee.EventTypeSubscriptionCreated:
+		handle, id = c.saveSubscription, e.Content.Subscription.ID
+	}
+	if handle != nil {
+		if id == "" {
+			slog.WarnContext(r, "Rejected a Chargebee webhook without the customer or subscription that it's about.", "type", eventType)
 
 			return web.Abort(http.StatusBadRequest)
 		}
-		if err := handle(r, e.Content.Customer.Id); err != nil {
+		if err := handle(r, id); err != nil {
 			return web.Fail(err)
 		}
 	}

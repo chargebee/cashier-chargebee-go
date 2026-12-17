@@ -37,7 +37,8 @@ func (u *User) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
 
 `chargebee` is `github.com/chargebee/chargebee-go/v4`.
 
-Install the package in `bootstrap/app.go`, then run `laravel migrate` to add `chargebee_id` to `users`:
+Install the package in `bootstrap/app.go`, then run `laravel migrate` to add `chargebee_id` to `users` and create
+`subscriptions`:
 
 ```go
 Packages: []laravel.Package{cashier.New[models.User]()},
@@ -96,11 +97,28 @@ link, err := cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly", "su
 
 Chargebee sends users to the URL you pass when they finish or cancel.
 
-- **The package doesn't record subscriptions yet.** To act on a new one, [listen for](#handling-other-events)
-  `subscription_created`. Don't rely on the visit to your URL, which anyone can make.
+- The subscription is [saved](#subscriptions) when Chargebee's webhook arrives, often a few seconds after the user returns.
+  Don't rely on the visit to your URL, which anyone can make.
 - Each checkout starts another subscription, even if the user has one.
 - It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`. If Chargebee answers `resource_not_found`,
   an item price ID is wrong.
+
+## Subscriptions
+
+When a user subscribes, the `subscription_created` [webhook](#webhooks) saves the subscription in the `subscriptions`
+table. Run `laravel migrate` to create it. To read a user's subscriptions, newest first:
+
+```go
+subscriptions, err := cashier.Subscriptions(ctx, &user)
+```
+
+Each has its Chargebee ID and status, the plan's item price ID and quantity, and when its trial and the subscription end.
+
+- **Later changes aren't saved yet.** A subscription that's changed, renewed, or cancelled in Chargebee keeps its old status
+  here, so don't use it to decide what a user may access.
+- Addons and charges aren't saved, only the plan.
+- Subscriptions from before you set up the webhook aren't saved.
+- The user model needs an `int64` ID.
 
 ## Billing portal
 
@@ -175,7 +193,7 @@ In Chargebee, go to **Settings > Configure Chargebee > API Keys and Webhooks > W
 - **URL:** `https://your-app.com/chargebee/webhook`
 - **Basic authentication:** the same username and password
 - **API version:** V2
-- **Events:** `customer_deleted`, `customer_changed`, and any others that you handle
+- **Events:** `customer_deleted`, `customer_changed`, `subscription_created`, and any others that you handle
 
 ### Changes made in Chargebee
 

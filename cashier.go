@@ -4,7 +4,8 @@
 // created with model.Create is also created as a customer in Chargebee. When
 // the customer is deleted in Chargebee, its webhook clears the model's
 // chargebee_id. A model that implements [CustomerReceiver] also takes changes
-// made to its customer there:
+// made to its customer there. New subscriptions are stored, and [Subscriptions]
+// returns them:
 //
 //	Packages: []laravel.Package{cashier.New[models.User]()},
 package cashier
@@ -63,6 +64,8 @@ type Cashier struct {
 	onCreated          laravel.Listener
 	unlinkCustomer     func(ctx context.Context, id string) error
 	updateFromCustomer func(ctx context.Context, id string) error
+	saveSubscription   func(ctx context.Context, id string) error
+	checkKey           func() error
 	client             *chargebee.Client
 	config             Config
 }
@@ -79,6 +82,8 @@ func New[T any, PT interface {
 		onCreated:          laravel.ListenQueued(queueCreateCustomer[T]),
 		unlinkCustomer:     unlinkCustomer[T],
 		updateFromCustomer: updateFromCustomer[T],
+		saveSubscription:   saveSubscription[T],
+		checkKey:           checkKey[T],
 	}
 }
 
@@ -105,6 +110,10 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 		return errors.New("Chargebee isn't configured: set CHARGEBEE_SITE and CHARGEBEE_API_KEY")
 	}
 
+	if err := c.checkKey(); err != nil {
+		return err
+	}
+
 	// The SDK's own retries stay off, because they wait without watching the
 	// context. The queued job retries instead.
 	c.client = chargebee.NewClient(&chargebee.ClientConfig{
@@ -117,7 +126,7 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 	c.config = cfg
 
 	app.Services(c)
-	app.Migrations(addChargebeeID(cfg.Table))
+	app.Migrations(addChargebeeID(cfg.Table), createSubscriptions())
 	app.Listeners(c.onCreated)
 	app.Commands(&listenWebhook{cashier: c})
 	app.Bare(func(route *routing.Router, _ *config.Config) {

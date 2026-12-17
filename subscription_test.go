@@ -1,0 +1,119 @@
+package cashier_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/laraveltest"
+
+	"github.com/chargebee/cashier-chargebee-go"
+	"github.com/chargebee/chargebee-go/v4"
+)
+
+const subscriptionCreated = `{"id":"ev_3","api_version":"v2","event_type":"subscription_created","content":{"subscription":{"id":"sub_1"}}}`
+
+const activeSubscription = `{"id":"sub_1","customer_id":"cb_ada","status":"active","subscription_items":[
+	{"item_price_id":"support-monthly","item_type":"addon","quantity":3},
+	{"item_price_id":"basic-monthly","item_type":"plan","quantity":2}]}`
+
+func subscriptions(t testing.TB, client *laraveltest.Client, user User) []cashier.Subscription {
+	t.Helper()
+	found, err := cashier.Subscriptions(client.Context(), &user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func TestANewSubscriptionIsSavedForItsUser(t *testing.T) {
+	client, fake := newApp(t)
+	ada, grace := createUser(t, client, "cb_ada"), createUser(t, client, "cb_grace")
+	fake.subscription = activeSubscription
+
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+
+	if len(fake.requests) != 1 || fake.requests[0].URL.Path != "/api/v2/subscriptions/sub_1" {
+		t.Errorf("got %d requests, want 1 to retrieve the subscription", len(fake.requests))
+	}
+	found := subscriptions(t, client, ada)
+	if len(found) != 1 {
+		t.Fatalf("got %d subscriptions, want 1", len(found))
+	}
+	s := found[0]
+	if s.UserID != ada.ID || s.ChargebeeID != "sub_1" || s.ChargebeeStatus != chargebee.SubscriptionStatusActive ||
+		s.ChargebeePrice != "basic-monthly" || s.Quantity != 2 || s.TrialEndsAt != nil || s.EndsAt != nil {
+		t.Errorf("got %+v", s)
+	}
+	if got := subscriptions(t, client, grace); len(got) != 0 {
+		t.Errorf("another user got %d subscriptions", len(got))
+	}
+}
+
+func TestARepeatedEventUpdatesTheSubscription(t *testing.T) {
+	client, fake := newApp(t)
+	ada := createUser(t, client, "cb_ada")
+	fake.subscription = activeSubscription
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+
+	fake.subscription = `{"id":"sub_1","customer_id":"cb_ada","status":"non_renewing","trial_end":1800000000,"cancelled_at":1900000000,
+		"subscription_items":[{"item_price_id":"pro-monthly","item_type":"plan","quantity":1}]}`
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+
+	found := subscriptions(t, client, ada)
+	if len(found) != 1 {
+		t.Fatalf("got %d subscriptions, want 1", len(found))
+	}
+	s := found[0]
+	if s.ChargebeeStatus != chargebee.SubscriptionStatusNonRenewing || s.ChargebeePrice != "pro-monthly" || s.Quantity != 1 {
+		t.Errorf("got %+v", s)
+	}
+	if s.TrialEndsAt == nil || !s.TrialEndsAt.Equal(time.Unix(1800000000, 0)) || s.EndsAt == nil || !s.EndsAt.Equal(time.Unix(1900000000, 0)) {
+		t.Errorf("got a trial end of %v and an end of %v", s.TrialEndsAt, s.EndsAt)
+	}
+}
+
+func TestSubscriptionsThatAreNotSaved(t *testing.T) {
+	client, fake := newApp(t, laraveltest.Env(map[string]string{"APP_DEBUG": "false"}))
+	grace := createUser(t, client, "cb_grace")
+
+	// Its customer isn't in this application.
+	fake.subscription = activeSubscription
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	// It was deleted since.
+	fake.status = http.StatusNotFound
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
+	// Chargebee sends the event again after a 500.
+	fake.status = http.StatusInternalServerError
+	sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertStatus(http.StatusInternalServerError)
+
+	sendWebhook(client, "chargebee", "secret", `{"event_type":"subscription_created","content":{"customer":{"id":"cb_grace"}}}`).
+		AssertStatus(http.StatusBadRequest)
+
+	if got := subscriptions(t, client, grace); len(got) != 0 {
+		t.Errorf("got %d subscriptions, want none", len(got))
+	}
+}
+
+type Team struct {
+	ID string
+	cashier.Billable
+}
+
+func (*Team) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
+	return &chargebee.CustomerCreateRequest{}
+}
+
+func TestAModelNeedsAnIntegerID(t *testing.T) {
+	_, err := laravel.New(laravel.Options{
+		Config:   laraveltest.Config(),
+		Env:      config.NewEnv(map[string]string{"CHARGEBEE_SITE": "acme-test", "CHARGEBEE_API_KEY": "test_key"}),
+		Packages: []laravel.Package{cashier.New[Team]()},
+	})
+	if err == nil || !strings.Contains(err.Error(), "needs an int64") {
+		t.Errorf("got %v, want an error about the ID", err)
+	}
+}

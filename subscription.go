@@ -1,0 +1,120 @@
+package cashier
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"reflect"
+	"time"
+
+	"github.com/chargebee/chargebee-go/v4"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+// Subscription is a model's subscription in Chargebee, as the application last
+// heard of it from a webhook.
+type Subscription struct {
+	ID     int64 `json:"id"`
+	UserID int64 `json:"user_id"`
+	// ChargebeeID is the subscription's ID in Chargebee.
+	ChargebeeID     string                       `json:"chargebee_id"`
+	ChargebeeStatus chargebee.SubscriptionStatus `json:"chargebee_status"`
+	// ChargebeePrice is the plan's item price ID. Addons and charges aren't
+	// stored.
+	ChargebeePrice string     `json:"chargebee_price"`
+	Quantity       int32      `json:"quantity"`
+	TrialEndsAt    *time.Time `json:"trial_ends_at"`
+	// EndsAt is when the subscription was cancelled, or will be if that's
+	// scheduled.
+	EndsAt    *time.Time `json:"ends_at"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// TableName keeps the table's name the same if the type is renamed.
+func (Subscription) TableName() string { return "subscriptions" }
+
+// Subscriptions returns the model's subscriptions, newest first, from the
+// application's database.
+func Subscriptions[T any, PT interface {
+	*T
+	Model
+}](ctx context.Context, m PT) ([]Subscription, error) {
+	return model.Query[Subscription]().
+		WhereEq("user_id", model.Keys([]T{*m})[0]).
+		OrderByDesc("id").
+		Get(ctx)
+}
+
+// checkKey returns an error if the model's ID doesn't fit in the subscriptions
+// table's user_id column.
+func checkKey[T any]() error {
+	field, err := model.KeyField(reflect.TypeFor[T]())
+	if err != nil {
+		return err
+	}
+	if field.Type.Kind() != reflect.Int64 {
+		return fmt.Errorf("cashier: %s has an ID of type %s, but the subscriptions table needs an int64", reflect.TypeFor[T](), field.Type)
+	}
+
+	return nil
+}
+
+// saveSubscription stores a subscription of one of the application's models.
+// It retrieves the subscription as it is now, because events may arrive late,
+// out of order, or more than once.
+func saveSubscription[T any](ctx context.Context, id string) error {
+	request := &chargebee.SubscriptionRetrieveRequest{Id: id}
+	request.SetContext(ctx)
+	response, err := From(ctx).Client().Subscription.Retrieve(request)
+	if isNotFound(err) {
+		return nil // It was deleted since.
+	}
+	if err != nil {
+		return fmt.Errorf("cashier: retrieving the Chargebee subscription: %w", err)
+	}
+	subscription := response.Subscription
+	if subscription == nil || subscription.CustomerId == "" {
+		return errors.New("cashier: Chargebee's response has no subscription")
+	}
+
+	owner, err := model.Query[T]().WhereEq("chargebee_id", subscription.CustomerId).First(ctx)
+	if db.IsNotFound(err) {
+		slog.InfoContext(ctx, "Ignored a Chargebee subscription: its customer isn't in this application.", "subscription", id, "customer", subscription.CustomerId)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	values := db.Values{
+		"user_id":          model.Keys([]T{owner})[0],
+		"chargebee_status": subscription.Status,
+		"chargebee_price":  "",
+		"quantity":         0,
+		"trial_ends_at":    timeOrNil(subscription.TrialEnd),
+		"ends_at":          timeOrNil(subscription.CancelledAt),
+	}
+	for _, item := range subscription.SubscriptionItems {
+		if item.ItemType == chargebee.ItemTypePlan {
+			values["chargebee_price"], values["quantity"] = item.ItemPriceId, item.Quantity
+		}
+	}
+	if _, _, err := model.UpdateOrCreate[Subscription](ctx, db.Values{"chargebee_id": id}, values); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "Saved a Chargebee subscription.", "subscription", id, "status", subscription.Status)
+
+	return nil
+}
+
+// timeOrNil converts Chargebee's timestamps, which are 0 when they're not set.
+func timeOrNil(seconds int64) *time.Time {
+	if seconds == 0 {
+		return nil
+	}
+
+	return new(time.Unix(seconds, 0).UTC())
+}
