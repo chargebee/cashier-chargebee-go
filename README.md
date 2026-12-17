@@ -124,6 +124,15 @@ subscribed, err := cashier.Subscribed(ctx, &user)
 It's true if any of their subscriptions is active, in a trial, or cancelled with time left in its term. Paused ones don't
 count. To check a single subscription, call its `Valid` method.
 
+To cancel a subscription at the end of its term, or of its trial:
+
+```go
+err := cashier.CancelSubscription(ctx, &subscription)
+```
+
+The user stays subscribed until then, and `EndsAt` is when it ends. It doesn't check whose subscription it is, so find it
+among the current user's.
+
 - A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
 - One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.
 - Addons and charges aren't saved, only the plan.
