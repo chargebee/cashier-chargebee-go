@@ -79,6 +79,29 @@ automatically.
 - Billing addresses aren't synced. Use the SDK's `Customer.UpdateBillingInfo`.
 - It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`, or their customer was deleted.
 
+## Checkout
+
+To sell a subscription, create a link to Chargebee's hosted checkout, and redirect the user to it:
+
+```go
+link, err := cashier.CheckoutURL(ctx, &user, "https://your-app.com/dashboard", "basic-usd-monthly")
+```
+
+The last argument is the plan's **item price ID** in Chargebee. Add more to sell addons and charges with the plan, one of
+each:
+
+```go
+link, err := cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly", "support-usd-monthly", "setup-fee-usd")
+```
+
+Chargebee sends users to the URL you pass when they finish or cancel.
+
+- **The package doesn't record subscriptions yet.** To act on a new one, [listen for](#handling-other-events)
+  `subscription_created`. Don't rely on the visit to your URL, which anyone can make.
+- Each checkout starts another subscription, even if the user has one.
+- It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`. If Chargebee answers `resource_not_found`,
+  an item price ID is wrong.
+
 ## Billing portal
 
 Users can manage their payment methods, invoices, and subscriptions in Chargebee's self-serve portal.
