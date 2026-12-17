@@ -128,7 +128,7 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 	app.Services(c)
 	app.Migrations(addChargebeeID(cfg.Table), createSubscriptions())
 	app.Listeners(c.onCreated)
-	app.Commands(&listenWebhook{cashier: c})
+	app.Commands(&listenWebhook{cashier: c, hasAppURL: env.String("APP_URL", "") != ""})
 	app.Bare(func(route *routing.Router, _ *config.Config) {
 		// A customer with many subscriptions has more fields than the default limit.
 		route.Post("/"+strings.Trim(cfg.Path, "/")+"/webhook", c.handleWebhook).

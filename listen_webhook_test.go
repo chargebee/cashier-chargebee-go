@@ -70,3 +70,22 @@ func TestListenWebhookFailures(t *testing.T) {
 	processtest.New(client).Respond("chargebee *", processtest.Result{ExitCode: 1})
 	client.Command("cashier:listen-webhook").AssertFailed()
 }
+
+func TestListenWebhookForwardsToAppURLOrPort8000(t *testing.T) {
+	for _, test := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"APP_URL": ""}, "http://localhost:8000/chargebee/webhook"},
+		{map[string]string{"APP_URL": "", "CASHIER_PATH": "billing"}, "http://localhost:8000/billing/webhook"},
+		{map[string]string{"APP_URL": "http://localhost:8443"}, "http://localhost:8443/chargebee/webhook"},
+		{map[string]string{"APP_URL": "http://localhost"}, "http://localhost/chargebee/webhook"},
+	} {
+		client, _ := newApp(t, laraveltest.Env(test.env))
+		processes := processtest.New(client)
+
+		client.Command("cashier:listen-webhook").AssertSuccessful()
+
+		processes.AssertRan("chargebee listen --forward-to " + test.want)
+	}
+}
