@@ -136,7 +136,19 @@ The user stays subscribed until then, and `EndsAt` is when it ends. To undo that
 err := cashier.RemoveScheduledCancellation(ctx, &subscription)
 ```
 
-Neither checks whose subscription it is, so find it among the current user's.
+To move a subscription to another plan now, pass the plan's item price ID:
+
+```go
+err := cashier.SwapSubscription(ctx, &subscription, "pro-usd-yearly")
+```
+
+- **Charges:** Chargebee may charge the user straight away. Your site's proration setting decides whether they get credit for
+  the time left on the old plan. Without it, moving from monthly to yearly costs the full yearly price.
+- **Kept:** the quantity, and the rest of a trial.
+- **Not kept:** addons and charges are removed, and a scheduled cancellation is undone.
+- **Refused:** plans in another product family.
+
+None of these check whose subscription it is, so find it among the current user's.
 
 - A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
 - One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.
