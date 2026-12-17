@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"go.laravel.com/console"
@@ -17,7 +18,9 @@ import (
 // listenWebhook is the cashier:listen-webhook command, which has the Chargebee
 // CLI forward the site's events to the application during development.
 type listenWebhook struct {
-	cashier   *Cashier
+	cashier *Cashier
+	// hasAppURL is whether .env sets APP_URL.
+	hasAppURL bool
 	forwardTo string
 	events    string
 }
@@ -32,7 +35,7 @@ func (*listenWebhook) Description() string {
 func (*listenWebhook) Signals() []os.Signal { return console.ShutdownSignals() }
 
 func (c *listenWebhook) Flags(flags *flag.FlagSet) {
-	flags.StringVar(&c.forwardTo, "forward-to", "", "The URL to forward events to (default: the application's webhook)")
+	flags.StringVar(&c.forwardTo, "forward-to", "", "The URL to forward events to (default: the webhook on APP_URL, or on http://localhost:8000)")
 	flags.StringVar(&c.events, "events", "", "Forward only these events, separated by commas")
 }
 
@@ -43,6 +46,10 @@ func (c *listenWebhook) Run(ctx context.Context, out *console.Console) error {
 	}
 
 	target := c.forwardTo
+	if target == "" && !c.hasAppURL {
+		// Laravel's own default, http://localhost, isn't where laravel dev serves.
+		target = "http://localhost:8000/" + strings.Trim(cfg.Path, "/") + "/webhook"
+	}
 	if target == "" {
 		var err error
 		if target, err = urls.Route(ctx, "chargebee.webhook"); err != nil {

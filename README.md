@@ -248,16 +248,18 @@ laravel cashier:listen-webhook
 ```
 
 This runs `chargebee listen --forward-to http://localhost:8000/chargebee/webhook` for the site in `.env`, and sends the
-webhook's username and password with each event. The address comes from `APP_URL`. You don't need a webhook in Chargebee.
+webhook's username and password with each event. The address comes from `APP_URL` in `.env`, or
+is `http://localhost:8000` if that isn't set. You don't need a webhook in Chargebee.
 
 | Flag | Purpose |
 | --- | --- |
-| `--forward-to` | Another URL to forward to |
+| `--forward-to` | Another URL to forward to, instead of the webhook on `APP_URL` |
 | `--events` | Forward only these events, such as `customer_deleted,payment_failed` |
 
 | Problem | Cause |
 | --- | --- |
 | "Ready!", but no events arrive | `CHARGEBEE_REGION` is wrong. The CLI doesn't report it. |
+| `→ failed: Unable to forward` | `APP_URL` isn't where the application runs. Match its port to `SERVER_PORT`. |
 | `→ 401` | The CLI is older than 1.5.7, so it sends no login, or the application started before you changed `.env`. |
 
 ### In production
