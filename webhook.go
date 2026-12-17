@@ -64,8 +64,20 @@ func (c *Cashier) handleWebhook(r *web.Request) *web.Response {
 		handle, id = c.updateFromCustomer, e.Content.Customer.ID
 	case chargebee.EventTypeCustomerDeleted:
 		handle, id = c.unlinkCustomer, e.Content.Customer.ID
-	case chargebee.EventTypeSubscriptionCreated:
+	case chargebee.EventTypeSubscriptionCreated, chargebee.EventTypeSubscriptionCreatedWithBackdating,
+		chargebee.EventTypeSubscriptionStarted,
+		chargebee.EventTypeSubscriptionActivated, chargebee.EventTypeSubscriptionActivatedWithBackdating,
+		chargebee.EventTypeSubscriptionChanged, chargebee.EventTypeSubscriptionChangedWithBackdating,
+		chargebee.EventTypeSubscriptionRampApplied,
+		chargebee.EventTypeSubscriptionTrialExtended,
+		chargebee.EventTypeSubscriptionRenewed,
+		chargebee.EventTypeSubscriptionPaused, chargebee.EventTypeSubscriptionResumed,
+		chargebee.EventTypeSubscriptionCancellationScheduled, chargebee.EventTypeSubscriptionScheduledCancellationRemoved,
+		chargebee.EventTypeSubscriptionCancelled, chargebee.EventTypeSubscriptionCanceledWithBackdating,
+		chargebee.EventTypeSubscriptionReactivated, chargebee.EventTypeSubscriptionReactivatedWithBackdating:
 		handle, id = c.saveSubscription, e.Content.Subscription.ID
+	case chargebee.EventTypeSubscriptionDeleted:
+		handle, id = cancelDeletedSubscription, e.Content.Subscription.ID
 	}
 	if handle != nil {
 		if id == "" {
@@ -86,11 +98,18 @@ func (c *Cashier) handleWebhook(r *web.Request) *web.Response {
 }
 
 // unlinkCustomer clears the chargebee_id of the models whose customer was
-// deleted in Chargebee. The models themselves stay. Chargebee may send an event
-// more than once, so it's fine if there are none left.
+// deleted in Chargebee, and marks their subscriptions as cancelled, because
+// Chargebee deletes those without an event of their own. The models themselves
+// stay. Chargebee may send an event more than once, so it's fine if there are
+// none left.
 func unlinkCustomer[T any](ctx context.Context, id string) error {
 	models, err := model.Query[T]().WhereEq("chargebee_id", id).Get(ctx)
 	if err != nil {
+		return err
+	}
+	// The subscriptions come first: if they fail, the next attempt still finds
+	// the models by their chargebee_id.
+	if err := markCancelled(ctx, model.Query[Subscription]().WhereIn("user_id", model.Keys(models))); err != nil {
 		return err
 	}
 	for i := range models {

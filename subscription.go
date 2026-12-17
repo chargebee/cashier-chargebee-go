@@ -70,7 +70,7 @@ func saveSubscription[T any](ctx context.Context, id string) error {
 	request.SetContext(ctx)
 	response, err := From(ctx).Client().Subscription.Retrieve(request)
 	if isNotFound(err) {
-		return nil // It was deleted since.
+		return cancelDeletedSubscription(ctx, id)
 	}
 	if err != nil {
 		return fmt.Errorf("cashier: retrieving the Chargebee subscription: %w", err)
@@ -108,6 +108,26 @@ func saveSubscription[T any](ctx context.Context, id string) error {
 	slog.InfoContext(ctx, "Saved a Chargebee subscription.", "subscription", id, "status", subscription.Status)
 
 	return nil
+}
+
+// cancelDeletedSubscription marks a subscription that was deleted in Chargebee
+// as cancelled. It doesn't retrieve it, because Chargebee may still return a
+// subscription for a few seconds after deleting it.
+func cancelDeletedSubscription(ctx context.Context, id string) error {
+	return markCancelled(ctx, model.Query[Subscription]().WhereEq("chargebee_id", id))
+}
+
+// markCancelled ends the subscriptions that aren't cancelled yet. It keeps their
+// rows as a record.
+func markCancelled(ctx context.Context, subscriptions *model.Builder[Subscription]) error {
+	_, err := subscriptions.
+		WhereNe("chargebee_status", chargebee.SubscriptionStatusCancelled).
+		Update(ctx, db.Values{
+			"chargebee_status": chargebee.SubscriptionStatusCancelled,
+			"ends_at":          time.Now().UTC(),
+		})
+
+	return err
 }
 
 // timeOrNil converts Chargebee's timestamps, which are 0 when they're not set.

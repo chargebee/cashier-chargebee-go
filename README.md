@@ -105,8 +105,8 @@ Chargebee sends users to the URL you pass when they finish or cancel.
 
 ## Subscriptions
 
-When a user subscribes, the `subscription_created` [webhook](#webhooks) saves the subscription in the `subscriptions`
-table. Run `laravel migrate` to create it. To read a user's subscriptions, newest first:
+[Webhooks](#webhooks) save users' subscriptions in the `subscriptions` table, and update them when they change, renew, pause,
+or are cancelled in Chargebee. Run `laravel migrate` to create it. To read a user's subscriptions, newest first:
 
 ```go
 subscriptions, err := cashier.Subscriptions(ctx, &user)
@@ -114,10 +114,10 @@ subscriptions, err := cashier.Subscriptions(ctx, &user)
 
 Each has its Chargebee ID and status, the plan's item price ID and quantity, and when its trial and the subscription end.
 
-- **Later changes aren't saved yet.** A subscription that's changed, renewed, or cancelled in Chargebee keeps its old status
-  here, so don't use it to decide what a user may access.
+- A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
+- One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.
 - Addons and charges aren't saved, only the plan.
-- Subscriptions from before you set up the webhook aren't saved.
+- A subscription from before you set up the webhook is saved the next time that it changes or renews.
 - The user model needs an `int64` ID.
 
 ## Billing portal
@@ -193,7 +193,9 @@ In Chargebee, go to **Settings > Configure Chargebee > API Keys and Webhooks > W
 - **URL:** `https://your-app.com/chargebee/webhook`
 - **Basic authentication:** the same username and password
 - **API version:** V2
-- **Events:** `customer_deleted`, `customer_changed`, `subscription_created`, and any others that you handle
+- **Events:** `customer_deleted`, `customer_changed`, the `subscription_` events for being created, started, activated,
+  changed, renewed, paused, resumed, cancelled, reactivated, and deleted, for a cancellation being scheduled or removed, and
+  for a trial being extended, and any others that you handle. Include the "with backdating" ones if you backdate
 
 ### Changes made in Chargebee
 
