@@ -181,6 +181,9 @@ func TestCreatingAUserCreatesAChargebeeCustomer(t *testing.T) {
 	if got, want := r.Header.Get("Authorization"), "Basic "+base64.StdEncoding.EncodeToString([]byte("test_key")); got != want {
 		t.Errorf("got Authorization %q, want %q", got, want)
 	}
+	if got, want := r.Header.Get("User-Agent"), "; Cashier-Go v"+cashier.Version; !strings.HasSuffix(got, want) {
+		t.Errorf("got User-Agent %q, want it to end with %q", got, want)
+	}
 	if form.Get("first_name") != "Ada" || form.Get("email") != "ada@example.com" {
 		t.Errorf("got form %v", form)
 	}

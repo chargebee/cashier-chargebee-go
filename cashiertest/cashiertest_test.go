@@ -94,6 +94,9 @@ func TestTheFakeCreatesCustomers(t *testing.T) {
 	fake.AssertRequested("POST /api/v2/customers", func(r cashiertest.Request) bool {
 		return r.Form.Get("email") == "ada@example.com"
 	})
+	if got, want := fake.Requests()[0].Header.Get("User-Agent"), "; Cashier-Go v"+cashier.Version; !strings.HasSuffix(got, want) {
+		t.Errorf("got User-Agent %q, want it to end with %q", got, want)
+	}
 	if got := len(fake.Requests()); got != 2 {
 		t.Errorf("got %d requests, want 2", got)
 	}

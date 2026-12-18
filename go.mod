@@ -3,7 +3,7 @@ module github.com/chargebee/cashier-chargebee-go
 go 1.27
 
 require (
-	github.com/chargebee/chargebee-go/v4 v4.13.0
+	github.com/chargebee/chargebee-go/v4 v4.14.1
 	go.laravel.com v0.3.0
 )
 

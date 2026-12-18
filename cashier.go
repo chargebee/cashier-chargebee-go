@@ -121,6 +121,7 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 		SiteName:        cfg.Site,
 		ChargebeeDomain: cfg.Domain,
 		Protocol:        cfg.Protocol,
+		UserAgentSuffix: userAgentSuffix,
 	})
 
 	c.config = cfg

@@ -9,4 +9,6 @@ var (
 	SetClient func(cashier any, client *chargebee.Client)
 	// Webhook returns the webhook's path and credentials of a *cashier.Cashier.
 	Webhook func(cashier any) (path, username, password string)
+	// UserAgentSuffix is what cashier adds to the SDK's User-Agent header.
+	UserAgentSuffix string
 )
