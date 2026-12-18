@@ -36,6 +36,12 @@ Catalog 2.0.
   every event.
 - `laravel cashier:listen-webhook` forwards a test site's events during development.
 
+### Testing
+
+- `cashiertest` replaces Chargebee with a fake in an application's tests. It answers what each test tells it to, creates
+  customers, records every request, and sends webhooks.
+
 ### For AI coding agents
 
-- An [Agent Skill](.agents/skills/cashier-chargebee-go/SKILL.md) that teaches them to use the package.
+- An [Agent Skill](.agents/skills/cashier-chargebee-go/SKILL.md) that teaches them to use the package, and
+  [another](.agents/skills/cashier-chargebee-go-testing/SKILL.md) for testing with `cashiertest`.
