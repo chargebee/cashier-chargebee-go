@@ -22,8 +22,8 @@ type InvoicePreview struct {
 // returns nil if there won't be one, because the subscription is paused, has
 // ended, or is set to cancel before then.
 //
-// Like [CancelSubscription], it doesn't check whose subscription it is.
-func UpcomingInvoice(ctx context.Context, s *Subscription) (*InvoicePreview, error) {
+// Like [Subscription.Cancel], it doesn't check whose subscription it is.
+func (s *Subscription) UpcomingInvoice(ctx context.Context) (*InvoicePreview, error) {
 	if s.Ended() || s.Paused() {
 		return nil, nil
 	}

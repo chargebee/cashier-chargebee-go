@@ -31,14 +31,15 @@ framework.
 
 ### Decisions
 
-- **Functions take a context, then the model:** `cashier.SyncCustomer(ctx, &user)`. `cashier.New[T]` keeps the billable type,
+- **Changing a subscription is a method on it:** `subscription.Cancel(ctx)`. Everything about a user is a function that takes
+  a context, then the user: `cashier.SyncCustomer(ctx, &user)`, because the package can't add methods to the app's type. `cashier.New[T]` keeps the billable type,
   so that webhooks and jobs can query it.
 - **Optional behaviour is an optional interface** on the model, such as `CustomFielder`. Optional settings are fields of a
   struct, such as `Checkout`, or functions that change the SDK's request, such as `Prorate`.
 - **A webhook retrieves the customer or subscription** instead of trusting the event's copy, because events arrive late, out
   of order, and more than once.
 - **Changing a subscription also saves Chargebee's answer,** so the page after it is right before the webhook arrives.
-- **Functions that take a `*Subscription` don't check whose it is.** Each doc comment says so.
+- **A subscription's methods don't check whose it is.** Each doc comment says so.
 - **Say what costs money.** Send the choice to Chargebee explicitly, or document that the site's settings decide.
 - **Creating a customer is idempotent.** The job keeps one idempotency key across its attempts. The SDK's retries are off,
   because they ignore the context.
@@ -48,9 +49,9 @@ framework.
 
 ### Where it differs from PHP
 
-- `resume()` un-pauses in PHP, so undoing a cancellation is `RemoveScheduledCancellation`.
+- `resume()` un-pauses in PHP, so undoing a cancellation is `Subscription.RemoveScheduledCancellation`.
 - `OnTrial` and `OnGracePeriod` also need a valid status. PHP looks only at the dates.
-- `SwapSubscription` keeps the trial. PHP's `swap()` ends it.
+- `Subscription.Swap` keeps the trial. PHP's `swap()` ends it.
 - Subscriptions have no `type`. Checks look at all of the user's.
 - There's no `cashier:create-webhook`. Production webhooks are added in Chargebee, and development uses
   `cashier:listen-webhook`.
@@ -76,7 +77,7 @@ Each of these was seen on a real test site in December 2026. Check again before 
 
 - A plan can only change within its item family.
 - Changing the plan without `trial_end` ends the trial. Changing the quantity doesn't.
-- A flat-fee plan is refused with a quantity, and any other is refused without one. `SwapSubscription` looks up the new plan
+- A flat-fee plan is refused with a quantity, and any other is refused without one. `Subscription.Swap` looks up the new plan
   to know which it is.
 - Without proration, more seats, or a dearer plan with the same billing period, are free until the next renewal.
 - A trial that's over ignores a new `trial_end`. One that's set to cancel fails with "Billing cycle cannot be lesser than 1".

@@ -19,14 +19,14 @@ Catalog 2.0.
 - `CheckoutURL` and `Checkout` sell subscriptions through Chargebee's checkout, with trials and coupons.
 - `Subscriptions`, `Subscribed`, and `SubscribedToPrice` read them from the application's database.
 - `Subscription` has `Valid`, `OnTrial`, `HasExpiredTrial`, `Recurring`, `Cancelled`, `OnGracePeriod`, `Ended`, and `Paused`.
-- `CancelSubscription`, `CancelSubscriptionAt`, and `CancelSubscriptionNow` cancel them. `RemoveScheduledCancellation` undoes
+- Its methods change it in Chargebee: `Cancel`, `CancelAt`, and `CancelNow` cancel it, and `RemoveScheduledCancellation` undoes
   the first two.
-- `SwapSubscription` changes the plan, and `UpdateQuantity` the quantity, with `Prorate` or `NoProrate`.
+- `Swap` changes the plan, and `UpdateQuantity` the quantity, with `Prorate` or `NoProrate`.
 - `ExtendTrial` and `EndTrial` change a trial.
 
 ### Invoices
 
-- `Invoices`, `InvoicePDFURL`, and `UpcomingInvoice` show what was and will be billed.
+- `Invoices`, `InvoicePDFURL`, and `Subscription.UpcomingInvoice` show what was and will be billed.
 - `PaymentURL` links to Chargebee's page for paying unpaid invoices.
 
 ### Webhooks

@@ -20,7 +20,7 @@ func TestCancellingASubscriptionAtTheEndOfItsTerm(t *testing.T) {
 
 	end := time.Now().Add(24 * time.Hour).Truncate(time.Second)
 	fake.subscription = `{"id":"sub_1","status":"non_renewing","cancelled_at":` + strconv.FormatInt(end.Unix(), 10) + `}`
-	if err := cashier.CancelSubscription(client.Context(), &s); err != nil {
+	if err := s.Cancel(client.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -46,7 +46,7 @@ func TestCancellingASubscriptionNow(t *testing.T) {
 	s := subscriptions(t, client, ada)[0]
 
 	fake.status = http.StatusInternalServerError
-	if err := cashier.CancelSubscriptionNow(client.Context(), &s); err == nil {
+	if err := s.CancelNow(client.Context()); err == nil {
 		t.Error("got no error when Chargebee failed")
 	}
 	if got := subscriptions(t, client, ada)[0]; !s.Valid() || !got.Valid() {
@@ -56,7 +56,7 @@ func TestCancellingASubscriptionNow(t *testing.T) {
 	fake.status = http.StatusOK
 	end := time.Now().Truncate(time.Second)
 	fake.subscription = `{"id":"sub_1","status":"cancelled","cancelled_at":` + strconv.FormatInt(end.Unix(), 10) + `}`
-	if err := cashier.CancelSubscriptionNow(client.Context(), &s); err != nil {
+	if err := s.CancelNow(client.Context()); err != nil {
 		t.Fatal(err)
 	}
 	last := len(fake.requests) - 1
@@ -87,7 +87,7 @@ func TestCancellingNowWithOptions(t *testing.T) {
 			cashier.CreditUnusedTime, cashier.InvoiceUnbilledCharges,
 		},
 	} {
-		if err := cashier.CancelSubscriptionNow(client.Context(), &s, options...); err != nil {
+		if err := s.CancelNow(client.Context(), options...); err != nil {
 			t.Fatal(err)
 		}
 		if got := fake.forms[len(fake.forms)-1].Encode(); got != want {
@@ -104,7 +104,7 @@ func TestAFailedCancellationChangesNothing(t *testing.T) {
 	s := subscriptions(t, client, ada)[0]
 
 	fake.status = http.StatusInternalServerError
-	if err := cashier.CancelSubscription(client.Context(), &s); err == nil || !strings.Contains(err.Error(), "cancelling") {
+	if err := s.Cancel(client.Context()); err == nil || !strings.Contains(err.Error(), "cancelling") {
 		t.Errorf("got %v, want an error about cancelling", err)
 	}
 	if got := subscriptions(t, client, ada)[0]; got.ChargebeeStatus != chargebee.SubscriptionStatusActive || got.EndsAt != nil {
@@ -121,7 +121,7 @@ func TestRemovingAScheduledCancellation(t *testing.T) {
 	s := subscriptions(t, client, ada)[0]
 
 	fake.status = http.StatusInternalServerError
-	if err := cashier.RemoveScheduledCancellation(client.Context(), &s); err == nil {
+	if err := s.RemoveScheduledCancellation(client.Context()); err == nil {
 		t.Error("got no error when Chargebee failed")
 	}
 	if got := subscriptions(t, client, ada)[0]; s.EndsAt == nil || got.EndsAt == nil {
@@ -130,7 +130,7 @@ func TestRemovingAScheduledCancellation(t *testing.T) {
 
 	fake.status = http.StatusOK
 	fake.subscription = activeSubscription
-	if err := cashier.RemoveScheduledCancellation(client.Context(), &s); err != nil {
+	if err := s.RemoveScheduledCancellation(client.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if path := fake.requests[len(fake.requests)-1].URL.Path; path != "/api/v2/subscriptions/sub_1/remove_scheduled_cancellation" {
