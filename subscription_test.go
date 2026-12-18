@@ -1,6 +1,7 @@
 package cashier_test
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -9,7 +10,9 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
 
 	"github.com/chargebee/cashier-chargebee-go"
 	"github.com/chargebee/chargebee-go/v4"
@@ -285,4 +288,35 @@ func TestSubscribed(t *testing.T) {
 
 	sendWebhook(client, "chargebee", "secret", customerDeleted).AssertOK()
 	assert(ada, false)
+}
+
+func TestFindingOnlyTheUsersOwnSubscription(t *testing.T) {
+	client, _ := newApp(t)
+	ada, grace := createUser(t, client, "cb_ada"), createUser(t, client, "cb_grace")
+	mine := cashier.Subscription{UserID: ada.ID, ChargebeeID: "sub_1", ChargebeeStatus: "active", ChargebeePrice: "basic"}
+	theirs := cashier.Subscription{UserID: grace.ID, ChargebeeID: "sub_2", ChargebeeStatus: "active", ChargebeePrice: "basic"}
+	for _, s := range []*cashier.Subscription{&mine, &theirs} {
+		if err := model.Create(client.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := cashier.FindSubscription(client.Context(), &ada, mine.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != mine.ID || got.ChargebeeID != "sub_1" {
+		t.Errorf("got %+v, want Ada's", got)
+	}
+
+	for name, id := range map[string]int64{"someone else's": theirs.ID, "a missing one": theirs.ID + 1} {
+		got, err := cashier.FindSubscription(client.Context(), &ada, id)
+		if got != nil || !errors.Is(err, cashier.ErrSubscriptionNotFound) {
+			t.Errorf("got %v, %v for %s, want ErrSubscriptionNotFound", got, err, name)
+		}
+		// So that web.Fail answers with a 404.
+		if _, ok := errors.AsType[*db.NotFoundError](err); !ok {
+			t.Errorf("the error for %s doesn't wrap the framework's not-found error", name)
+		}
+	}
 }

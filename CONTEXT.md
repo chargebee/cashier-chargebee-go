@@ -39,7 +39,8 @@ framework.
 - **A webhook retrieves the customer or subscription** instead of trusting the event's copy, because events arrive late, out
   of order, and more than once.
 - **Changing a subscription also saves Chargebee's answer,** so the page after it is right before the webhook arrives.
-- **A subscription's methods don't check whose it is.** Each doc comment says so.
+- **A subscription's methods don't check whose it is.** Each doc comment says so. `FindSubscription` is the safe way to load
+  one that a request names.
 - **Say what costs money.** Send the choice to Chargebee explicitly, or document that the site's settings decide.
 - **Creating a customer is idempotent.** The job keeps one idempotency key across its attempts. The SDK's retries are off,
   because they ignore the context.
