@@ -81,6 +81,7 @@ func New(t testing.TB, client *laraveltest.Client) *Fake {
 		SiteName:        site,
 		ChargebeeDomain: domain,
 		Protocol:        "http",
+		UserAgentSuffix: hook.UserAgentSuffix,
 	}))
 
 	return f

@@ -132,8 +132,9 @@ gofmt -l . && go mod tidy -diff && go vet ./... && go test -race ./...
 
 Versions follow [semantic versioning](https://semver.org). The first will be a beta, `v0.1.0-beta.1`.
 
-1. In the changelog, rename **Unreleased** to the version and date, and start a new one.
-2. Tag `main`, and publish a GitHub release. Mark a beta as a pre-release.
+1. Set `Version` in `version.go`, without the `v`, such as `0.1.0-beta.1`.
+2. In the changelog, rename **Unreleased** to the version and date, and start a new one.
+3. Tag `main` with the same version and a `v`, such as `v0.1.0-beta.1`, and publish a GitHub release. Mark a beta as a pre-release.
 
 **Before anyone else can install it,** the repository must be at `github.com/chargebee/cashier-chargebee-go`, the path in
 `go.mod`. `go get` fails from any other.
