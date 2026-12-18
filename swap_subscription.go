@@ -10,23 +10,23 @@ import (
 	"go.laravel.com/model"
 )
 
-// SwapSubscription moves the subscription to another plan now, given the plan's
-// item price ID. Both s and its row are updated, without waiting for the
+// Swap moves the subscription to another plan now, given the plan's item price
+// ID. The subscription and its row are updated, without waiting for the
 // webhook.
 //
-// The rest of a trial is kept, and so is the quantity, unless the new plan has a
-// flat fee. Addons and charges are removed.
-// A scheduled cancellation is undone, so the subscription renews. Chargebee
-// refuses a plan from another product family.
+// The rest of a trial is kept, and so is the quantity, unless the new plan has
+// a flat fee. Addons and charges are removed. A scheduled cancellation is
+// undone, so the subscription renews. Chargebee refuses a plan from another
+// product family.
 //
 // The site's proration setting decides what the customer pays now, unless you
 // pass [Prorate] or [NoProrate]. With proration, they pay for the new plan and
 // get credit for the time left on the old one. Without it, a plan with the same
-// billing period costs nothing more until the next renewal, and one with another
-// period is charged in full, without credit.
+// billing period costs nothing more until the next renewal, and one with
+// another period is charged in full, without credit.
 //
-// Like [CancelSubscription], it doesn't check whose subscription it is.
-func SwapSubscription(ctx context.Context, s *Subscription, plan string, options ...UpdateOption) error {
+// Like [Subscription.Cancel], it doesn't check whose subscription it is.
+func (s *Subscription) Swap(ctx context.Context, plan string, options ...UpdateOption) error {
 	item := &chargebee.SubscriptionUpdateForItemsSubscriptionItem{ItemPriceId: plan}
 	// Chargebee refuses a quantity for a flat-fee plan, and needs one for any other.
 	flat, err := hasFlatFee(ctx, plan)

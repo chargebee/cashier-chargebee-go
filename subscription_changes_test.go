@@ -30,33 +30,33 @@ func TestSubscriptionChanges(t *testing.T) {
 		"cancel at": {
 			`"status":"active"`, fmt.Sprintf(`"status":"active","cancelled_at":%d`, end.Unix()),
 			func(ctx context.Context, s *cashier.Subscription) error {
-				return cashier.CancelSubscriptionAt(ctx, s, end)
+				return s.CancelAt(ctx, end)
 			},
 			"cancel_for_items", fmt.Sprintf("cancel_at=%d&cancel_option=specific_date&credit_option_for_current_term_charges=none", end.Unix()),
 			func(s cashier.Subscription) bool { return s.OnGracePeriod() && s.EndsAt.Equal(end) },
 		},
 		"extend trial": {
 			trial, fmt.Sprintf(`"status":"in_trial","trial_end":%d`, later.Unix()),
-			func(ctx context.Context, s *cashier.Subscription) error { return cashier.ExtendTrial(ctx, s, later) },
+			func(ctx context.Context, s *cashier.Subscription) error { return s.ExtendTrial(ctx, later) },
 			"update_for_items", fmt.Sprintf("trial_end=%d", later.Unix()),
 			func(s cashier.Subscription) bool { return s.OnTrial() && s.TrialEndsAt.Equal(later) },
 		},
 		"end trial": {
 			trial, fmt.Sprintf(`"status":"active","trial_end":%d`, time.Now().Unix()),
-			cashier.EndTrial,
+			func(ctx context.Context, s *cashier.Subscription) error { return s.EndTrial(ctx) },
 			"update_for_items", "trial_end=0",
 			func(s cashier.Subscription) bool { return s.HasExpiredTrial() && s.Recurring() },
 		},
 		"quantity": {
 			`"status":"active"`, `"status":"active"`,
-			func(ctx context.Context, s *cashier.Subscription) error { return cashier.UpdateQuantity(ctx, s, 5) },
+			func(ctx context.Context, s *cashier.Subscription) error { return s.UpdateQuantity(ctx, 5) },
 			"update_for_items", "subscription_items[item_price_id][0]=basic&subscription_items[quantity][0]=5",
 			func(s cashier.Subscription) bool { return s.Quantity == 5 && s.ChargebeePrice == "basic" },
 		},
 		"prorated quantity": {
 			`"status":"active"`, `"status":"active"`,
 			func(ctx context.Context, s *cashier.Subscription) error {
-				return cashier.UpdateQuantity(ctx, s, 5, cashier.Prorate)
+				return s.UpdateQuantity(ctx, 5, cashier.Prorate)
 			},
 			"update_for_items", "prorate=true&subscription_items[item_price_id][0]=basic&subscription_items[quantity][0]=5",
 			func(s cashier.Subscription) bool { return s.Quantity == 5 },
@@ -64,7 +64,7 @@ func TestSubscriptionChanges(t *testing.T) {
 		"quantity without proration": {
 			`"status":"active"`, `"status":"active"`,
 			func(ctx context.Context, s *cashier.Subscription) error {
-				return cashier.UpdateQuantity(ctx, s, 5, cashier.NoProrate)
+				return s.UpdateQuantity(ctx, 5, cashier.NoProrate)
 			},
 			"update_for_items", "prorate=false&subscription_items[item_price_id][0]=basic&subscription_items[quantity][0]=5",
 			func(s cashier.Subscription) bool { return s.Quantity == 5 },
@@ -118,11 +118,11 @@ func TestTrialsThatCannotChange(t *testing.T) {
 		"over":          {ChargebeeStatus: "active", TrialEndsAt: past},
 		"set to cancel": {ChargebeeStatus: "in_trial", TrialEndsAt: future, EndsAt: future},
 	} {
-		if cashier.ExtendTrial(client.Context(), &s, *future) == nil || cashier.EndTrial(client.Context(), &s) == nil {
+		if s.ExtendTrial(client.Context(), *future) == nil || s.EndTrial(client.Context()) == nil {
 			t.Errorf("%s: got no error", name)
 		}
 	}
-	if cashier.ExtendTrial(client.Context(), &cashier.Subscription{ChargebeeStatus: "in_trial", TrialEndsAt: future}, *past) == nil {
+	if (&cashier.Subscription{ChargebeeStatus: "in_trial", TrialEndsAt: future}).ExtendTrial(client.Context(), *past) == nil {
 		t.Error("got no error for an end in the past")
 	}
 	if len(fake.requests) != 0 {

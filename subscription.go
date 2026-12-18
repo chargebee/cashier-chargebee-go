@@ -85,7 +85,7 @@ func (s Subscription) Cancelled() bool {
 }
 
 // OnGracePeriod reports whether the subscription is cancelled but still
-// [Subscription.Valid], until EndsAt. [RemoveScheduledCancellation] keeps it.
+// [Subscription.Valid], until EndsAt. [Subscription.RemoveScheduledCancellation] keeps it.
 func (s Subscription) OnGracePeriod() bool {
 	return s.Valid() && s.Cancelled()
 }

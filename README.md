@@ -232,19 +232,19 @@ To check a single subscription, call its methods:
 To cancel a subscription at the end of its term, or of its trial:
 
 ```go
-err := cashier.CancelSubscription(ctx, &subscription)
+err := subscription.Cancel(ctx)
 ```
 
 The user stays subscribed until then, and `EndsAt` is when it ends. To undo that before it ends:
 
 ```go
-err := cashier.RemoveScheduledCancellation(ctx, &subscription)
+err := subscription.RemoveScheduledCancellation(ctx)
 ```
 
 To cancel it at another time in the future instead:
 
 ```go
-err := cashier.CancelSubscriptionAt(ctx, &subscription, time.Now().AddDate(0, 2, 0))
+err := subscription.CancelAt(ctx, time.Now().AddDate(0, 2, 0))
 ```
 
 Until then, it renews as usual. If it ends partway through a term, the user gets no credit for the rest.
@@ -252,14 +252,14 @@ Until then, it renews as usual. If it ends partway through a term, the user gets
 To end a subscription straight away, even one in a trial or already set to cancel:
 
 ```go
-err := cashier.CancelSubscriptionNow(ctx, &subscription)
+err := subscription.CancelNow(ctx)
 ```
 
 This can't be undone. The user gets no refund or credit for the rest of the term, and still owes any unpaid invoice. To
 change that, pass one or both of these:
 
 ```go
-err := cashier.CancelSubscriptionNow(ctx, &subscription, cashier.CreditUnusedTime, cashier.InvoiceUnbilledCharges)
+err := subscription.CancelNow(ctx, cashier.CreditUnusedTime, cashier.InvoiceUnbilledCharges)
 ```
 
 - **`CreditUnusedTime`** gives credit for the rest of the term. It lowers what the user owes on an unpaid invoice. If they've
@@ -272,7 +272,7 @@ Subscriptions with a contract term need other options, so cancel those with the 
 To move a subscription to another plan now, pass the plan's item price ID:
 
 ```go
-err := cashier.SwapSubscription(ctx, &subscription, "pro-usd-yearly", cashier.Prorate)
+err := subscription.Swap(ctx, "pro-usd-yearly", cashier.Prorate)
 ```
 
 - **`Prorate`** charges for the new plan now, less credit for the time left on the old one.
@@ -286,7 +286,7 @@ err := cashier.SwapSubscription(ctx, &subscription, "pro-usd-yearly", cashier.Pr
 To change the number of seats, or any other quantity of the plan:
 
 ```go
-err := cashier.UpdateQuantity(ctx, &subscription, 5, cashier.Prorate)
+err := subscription.UpdateQuantity(ctx, 5, cashier.Prorate)
 ```
 
 - **`Prorate`** charges for more seats now, for the rest of the term, and credits fewer. **`NoProrate`** changes the price only
@@ -298,8 +298,8 @@ err := cashier.UpdateQuantity(ctx, &subscription, 5, cashier.Prorate)
 To move the end of a trial, or to end it and charge the user now:
 
 ```go
-err := cashier.ExtendTrial(ctx, &subscription, subscription.TrialEndsAt.AddDate(0, 0, 7))
-err := cashier.EndTrial(ctx, &subscription)
+err := subscription.ExtendTrial(ctx, subscription.TrialEndsAt.AddDate(0, 0, 7))
+err := subscription.EndTrial(ctx)
 ```
 
 Both return an error if the subscription isn't on a trial, or is set to cancel.
@@ -327,7 +327,7 @@ Pending invoices are left out, because their totals can still change.
 To show what a subscription's next invoice will be, and when:
 
 ```go
-next, err := cashier.UpcomingInvoice(ctx, &subscription)
+next, err := subscription.UpcomingInvoice(ctx)
 if next != nil {
 	fmt.Println(next.Date, next.AmountDue, next.CurrencyCode)
 }

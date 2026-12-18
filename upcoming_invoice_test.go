@@ -13,7 +13,7 @@ func TestUpcomingInvoice(t *testing.T) {
 	s := cashier.Subscription{ChargebeeID: "sub_1", ChargebeeStatus: "active"}
 
 	fake.estimate = `{"subscription_estimate":{"next_billing_at":1900000000},"invoice_estimate":{"total":7000,"amount_due":5000,"currency_code":"USD"}}`
-	got, err := cashier.UpcomingInvoice(client.Context(), &s)
+	got, err := s.UpcomingInvoice(client.Context())
 	if err != nil || got == nil {
 		t.Fatalf("got %v, %v", got, err)
 	}
@@ -26,12 +26,12 @@ func TestUpcomingInvoice(t *testing.T) {
 
 	// It's set to cancel before it would renew.
 	fake.estimate = `{"subscription_estimate":{"status":"non_renewing"}}`
-	if got, err := cashier.UpcomingInvoice(client.Context(), &s); got != nil || err != nil {
+	if got, err := s.UpcomingInvoice(client.Context()); got != nil || err != nil {
 		t.Errorf("got %v, %v, want neither an invoice nor an error", got, err)
 	}
 
 	fake.status = http.StatusInternalServerError
-	if _, err := cashier.UpcomingInvoice(client.Context(), &s); err == nil {
+	if _, err := s.UpcomingInvoice(client.Context()); err == nil {
 		t.Error("got no error when Chargebee failed")
 	}
 
@@ -40,7 +40,7 @@ func TestUpcomingInvoice(t *testing.T) {
 		{ChargebeeID: "sub_1", ChargebeeStatus: "cancelled"},
 		{ChargebeeID: "sub_1", ChargebeeStatus: "paused"},
 	} {
-		if got, err := cashier.UpcomingInvoice(client.Context(), &s); got != nil || err != nil {
+		if got, err := s.UpcomingInvoice(client.Context()); got != nil || err != nil {
 			t.Errorf("got %v, %v for one that's %s", got, err, s.ChargebeeStatus)
 		}
 	}

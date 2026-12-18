@@ -9,15 +9,15 @@ import (
 )
 
 // ExtendTrial moves the end of the subscription's trial, which can also make it
-// shorter. The customer is first charged then. Both s and its row are updated,
-// without waiting for the webhook.
+// shorter. The customer is first charged then. The subscription and its row are
+// updated, without waiting for the webhook.
 //
-// It returns an error if s isn't [Subscription.OnTrial], because Chargebee
-// ignores a new end for a trial that's over, or if s is set to cancel. Call
-// [RemoveScheduledCancellation] first for that.
+// It returns an error if the subscription isn't [Subscription.OnTrial], because
+// Chargebee ignores a new end for a trial that's over, or if it's set to
+// cancel. Call [Subscription.RemoveScheduledCancellation] first for that.
 //
-// Like [CancelSubscription], it doesn't check whose subscription it is.
-func ExtendTrial(ctx context.Context, s *Subscription, until time.Time) error {
+// Like [Subscription.Cancel], it doesn't check whose subscription it is.
+func (s *Subscription) ExtendTrial(ctx context.Context, until time.Time) error {
 	if !until.After(time.Now()) {
 		return errors.New("cashier: a trial's new end must be in the future")
 	}
@@ -26,13 +26,13 @@ func ExtendTrial(ctx context.Context, s *Subscription, until time.Time) error {
 }
 
 // EndTrial ends the subscription's trial now, and starts its first paid term.
-// Chargebee invoices the customer straight away. Both s and its row are
-// updated, without waiting for the webhook.
+// Chargebee invoices the customer straight away. The subscription and its row
+// are updated, without waiting for the webhook.
 //
-// It returns an error for the same subscriptions as [ExtendTrial].
+// It returns an error for the same subscriptions as [Subscription.ExtendTrial].
 //
-// Like [CancelSubscription], it doesn't check whose subscription it is.
-func EndTrial(ctx context.Context, s *Subscription) error {
+// Like [Subscription.Cancel], it doesn't check whose subscription it is.
+func (s *Subscription) EndTrial(ctx context.Context) error {
 	return changeTrialEnd(ctx, s, 0)
 }
 

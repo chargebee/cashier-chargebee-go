@@ -21,7 +21,7 @@ func TestSwappingASubscriptionsPlan(t *testing.T) {
 	s := subscriptions(t, client, ada)[0]
 
 	fake.status = http.StatusInternalServerError
-	if err := cashier.SwapSubscription(client.Context(), &s, "pro"); err == nil {
+	if err := s.Swap(client.Context(), "pro"); err == nil {
 		t.Error("got no error when Chargebee failed")
 	}
 	if got := subscriptions(t, client, ada)[0]; s.ChargebeePrice != "basic" || got.ChargebeePrice != "basic" {
@@ -31,7 +31,7 @@ func TestSwappingASubscriptionsPlan(t *testing.T) {
 	fake.status = http.StatusOK
 	fake.subscription = `{"id":"sub_1","customer_id":"cb_ada","status":"active",
 		"subscription_items":[{"item_price_id":"pro","item_type":"plan","quantity":2}]}`
-	if err := cashier.SwapSubscription(client.Context(), &s, "pro"); err != nil {
+	if err := s.Swap(client.Context(), "pro"); err != nil {
 		t.Fatal(err)
 	}
 	last := len(fake.requests) - 1
@@ -74,7 +74,7 @@ func TestSwappingSendsAQuantityUnlessThePlanHasAFlatFee(t *testing.T) {
 		s := stored
 		s.Quantity = test.quantity
 		fake.pricing = test.pricing
-		if err := cashier.SwapSubscription(client.Context(), &s, "pro"); err != nil {
+		if err := s.Swap(client.Context(), "pro"); err != nil {
 			t.Fatal(err)
 		}
 		last := len(fake.requests) - 1
@@ -95,7 +95,7 @@ func TestSwappingWithAProrationChoice(t *testing.T) {
 	s := subscriptions(t, client, ada)[0]
 
 	for want, options := range map[string][]cashier.UpdateOption{"": nil, "true": {cashier.Prorate}, "false": {cashier.NoProrate}} {
-		if err := cashier.SwapSubscription(client.Context(), &s, "pro", options...); err != nil {
+		if err := s.Swap(client.Context(), "pro", options...); err != nil {
 			t.Fatal(err)
 		}
 		if got := fake.forms[len(fake.forms)-1].Get("prorate"); got != want {
@@ -114,7 +114,7 @@ func TestSwappingKeepsOnlyATrialThatHasTimeLeft(t *testing.T) {
 		sendWebhook(client, "chargebee", "secret", subscriptionCreated).AssertOK()
 		s := subscriptions(t, client, ada)[0]
 
-		if err := cashier.SwapSubscription(client.Context(), &s, "pro"); err != nil {
+		if err := s.Swap(client.Context(), "pro"); err != nil {
 			t.Fatal(err)
 		}
 		form := fake.forms[len(fake.forms)-1]

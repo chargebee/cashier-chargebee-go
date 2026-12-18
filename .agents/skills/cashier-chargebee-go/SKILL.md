@@ -17,7 +17,7 @@ cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/READM
 
 ## Rules
 
-1. **Check ownership.** Functions that take a `*cashier.Subscription` don't check whose it is. Find it among
+1. **Check ownership.** A subscription's methods don't check whose it is. Find it among
    `cashier.Subscriptions(ctx, user)`, never by an ID from the request alone.
 2. **Only sell allowed plans.** Check an item price ID from the browser against your own list before a checkout or swap.
 3. **Check `cashier.Subscribed` before a checkout.** Each checkout starts another subscription.
@@ -183,21 +183,21 @@ dates. They make no calls:
 
 | Call | What it does |
 | --- | --- |
-| `CancelSubscription(ctx, &s)` | Cancels at the end of the term or trial. The user keeps access until then. |
-| `RemoveScheduledCancellation(ctx, &s)` | Undoes that before it ends |
-| `CancelSubscriptionAt(ctx, &s, at)` | Cancels at a future time. It renews until then. No credit. |
-| `CancelSubscriptionNow(ctx, &s)` | Ends it now, for good. No credit, and unpaid invoices stay due. |
-| `SwapSubscription(ctx, &s, plan, cashier.Prorate)` | Switches plan now, and may charge now. Undoes a scheduled cancellation. |
-| `UpdateQuantity(ctx, &s, 5, cashier.Prorate)` | Changes seats now. Keeps addons, the trial, and a scheduled cancellation. |
-| `ExtendTrial(ctx, &s, until)` | Moves the trial's end, later or sooner |
-| `EndTrial(ctx, &s)` | Ends the trial and invoices the customer now |
+| `subscription.Cancel(ctx)` | Cancels at the end of the term or trial. The user keeps access until then. |
+| `subscription.RemoveScheduledCancellation(ctx)` | Undoes that before it ends |
+| `subscription.CancelAt(ctx, at)` | Cancels at a future time. It renews until then. No credit. |
+| `subscription.CancelNow(ctx)` | Ends it now, for good. No credit, and unpaid invoices stay due. |
+| `subscription.Swap(ctx, plan, cashier.Prorate)` | Switches plan now, and may charge now. Undoes a scheduled cancellation. |
+| `subscription.UpdateQuantity(ctx, 5, cashier.Prorate)` | Changes seats now. Keeps addons, the trial, and a scheduled cancellation. |
+| `subscription.ExtendTrial(ctx, until)` | Moves the trial's end, later or sooner |
+| `subscription.EndTrial(ctx)` | Ends the trial and invoices the customer now |
 
-- They update both `s` and its row, without waiting for the webhook.
-- `CancelSubscriptionNow` takes options. `cashier.CreditUnusedTime` gives credit in Chargebee, which isn't a card refund.
+- These are methods on `*cashier.Subscription`. They update both the subscription and its row, without waiting for the webhook.
+- `CancelNow` takes options. `cashier.CreditUnusedTime` gives credit in Chargebee, which isn't a card refund.
   `cashier.InvoiceUnbilledCharges` bills what's pending. Otherwise, the site's settings decide whether that's deleted.
-- `SwapSubscription` keeps the trial, and the quantity unless the new plan has a flat fee. It removes addons. Chargebee
+- `Swap` keeps the trial, and the quantity unless the new plan has a flat fee. It removes addons. Chargebee
   refuses a plan from another product family.
-- **Choose proration in `SwapSubscription` and `UpdateQuantity`.** `cashier.Prorate` charges for the rest of the term now,
+- **Choose proration in `Swap` and `UpdateQuantity`.** `cashier.Prorate` charges for the rest of the term now,
   less credit for what's unused. With `cashier.NoProrate`, more seats, or a dearer plan with the same billing period, are free
   until the renewal, and a plan with another period is charged in full. Without either, the site's setting decides.
 - Chargebee refuses any quantity for a flat-fee plan.
@@ -220,8 +220,8 @@ func Cancel(r *web.Request) *web.Response {
 	if i < 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	if s := &subscriptions[i]; !s.Cancelled() {
-		if err := cashier.CancelSubscription(r, s); err != nil {
+	if subscription := &subscriptions[i]; !subscription.Cancelled() {
+		if err := subscription.Cancel(r); err != nil {
 			return web.Fail(err)
 		}
 	}
@@ -235,7 +235,7 @@ func Cancel(r *web.Request) *web.Response {
 | Call | Notes |
 | --- | --- |
 | `Invoices(ctx, &user)` | The latest 24, as `*chargebee.Invoice`. Check `Status`: they may be unpaid or voided. |
-| `UpcomingInvoice(ctx, &s)` | The next invoice's `Date` and `AmountDue`, or nil if there won't be one. Find `s` among the user's. |
+| `subscription.UpcomingInvoice(ctx)` | The next invoice's `Date` and `AmountDue`, or nil if there won't be one. Find it among the user's. |
 | `InvoicePDFURL(ctx, &user, id)` | Checks that it's the user's, and returns `ErrInvoiceNotFound` if not |
 | `PaymentURL(ctx, &user, returnURL)` | Where the user pays everything they owe |
 | `BillingPortalURL(ctx, &user, returnURL)` | Where they manage cards and billing. The link works once, within an hour. |
@@ -328,12 +328,12 @@ func withChargebee(t *testing.T, answer func(r *http.Request) string) *laravelte
 | `subscribedToPrice()`, `onPrice()` | `cashier.SubscribedToPrice` |
 | `subscribedToProduct()` | Not stored. Pass all the product's item prices to `cashier.SubscribedToPrice`. |
 | `canceled()`, `onTrial()`, `onGracePeriod()` | The same methods on `cashier.Subscription`, but `Cancelled()` has two Ls |
-| `cancel()`, `cancelAt()`, `cancelNow()` | `cashier.CancelSubscription`, `cashier.CancelSubscriptionAt`, `cashier.CancelSubscriptionNow` |
-| `updateQuantity()`, `incrementQuantity()` | `cashier.UpdateQuantity`, with the new total, such as `s.Quantity+1` |
-| `extendTrial()`, `endTrial()` | `cashier.ExtendTrial`, `cashier.EndTrial` |
-| `resume()` | It un-pauses in PHP. To undo a cancellation, use `cashier.RemoveScheduledCancellation`. |
-| `swap()`, `prorate()`, `noProrate()` | `cashier.SwapSubscription`, with `cashier.Prorate` or `cashier.NoProrate` |
-| `invoices()`, `upcomingInvoice()`, `downloadInvoice()` | `cashier.Invoices`, `cashier.UpcomingInvoice`, `cashier.InvoicePDFURL` |
+| `cancel()`, `cancelAt()`, `cancelNow()` | `subscription.Cancel`, `subscription.CancelAt`, `subscription.CancelNow` |
+| `updateQuantity()`, `incrementQuantity()` | `subscription.UpdateQuantity`, with the new total, such as `subscription.Quantity+1` |
+| `extendTrial()`, `endTrial()` | `subscription.ExtendTrial`, `subscription.EndTrial` |
+| `resume()` | It un-pauses in PHP. To undo a cancellation, use `subscription.RemoveScheduledCancellation`. |
+| `swap()`, `prorate()`, `noProrate()` | `subscription.Swap`, with `cashier.Prorate` or `cashier.NoProrate` |
+| `invoices()`, `upcomingInvoice()`, `downloadInvoice()` | `cashier.Invoices`, `subscription.UpcomingInvoice`, `cashier.InvoicePDFURL` |
 | `billingPortalUrl()` | `cashier.BillingPortalURL` |
 
 **Not in the package:** creating subscriptions without the checkout, pausing, changing addons, coupons on existing subscriptions, managing saved cards, one-time charges, refunds,

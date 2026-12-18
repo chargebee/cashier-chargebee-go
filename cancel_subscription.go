@@ -11,15 +11,15 @@ import (
 	"go.laravel.com/model"
 )
 
-// CancelSubscription cancels the subscription in Chargebee at the end of its
-// term, or of its trial. Until then it stays [Subscription.Valid], and EndsAt is
-// when it ends. Both s and its row are updated, without waiting for the webhook.
-// [RemoveScheduledCancellation] undoes it. To end it at
-// another time, use [CancelSubscriptionAt] or [CancelSubscriptionNow].
+// Cancel cancels the subscription in Chargebee at the end of its term, or of
+// its trial. Until then it stays [Subscription.Valid], and EndsAt is when it
+// ends. The subscription and its row are updated, without waiting for the
+// webhook. [Subscription.RemoveScheduledCancellation] undoes it. To end it at
+// another time, use [Subscription.CancelAt] or [Subscription.CancelNow].
 //
-// It doesn't check whose subscription it is. Find s among the current user's
+// It doesn't check whose subscription it is. Find it among the current user's
 // with [Subscriptions].
-func CancelSubscription(ctx context.Context, s *Subscription) error {
+func (s *Subscription) Cancel(ctx context.Context) error {
 	request := &chargebee.SubscriptionCancelForItemsRequest{EndOfTerm: new(true)}
 	request.SetContext(ctx)
 	response, err := From(ctx).Client().Subscription.CancelForItems(s.ChargebeeID, request)
@@ -30,16 +30,16 @@ func CancelSubscription(ctx context.Context, s *Subscription) error {
 	return saveEnd(ctx, s, response.Subscription)
 }
 
-// CancelSubscriptionAt cancels the subscription in Chargebee at a time in the
-// future. Until then it stays [Subscription.Valid], and renews if its term ends
-// first. Both s and its row are updated, without waiting for the webhook.
-// [RemoveScheduledCancellation] undoes it.
+// CancelAt cancels the subscription in Chargebee at a time in the future. Until
+// then it stays [Subscription.Valid], and renews if its term ends first. The
+// subscription and its row are updated, without waiting for the webhook.
+// [Subscription.RemoveScheduledCancellation] undoes it.
 //
 // If it ends partway through a term or a trial, the customer gets no credit for
 // the rest.
 //
-// Like [CancelSubscription], it doesn't check whose subscription it is.
-func CancelSubscriptionAt(ctx context.Context, s *Subscription, at time.Time) error {
+// Like [Subscription.Cancel], it doesn't check whose subscription it is.
+func (s *Subscription) CancelAt(ctx context.Context, at time.Time) error {
 	request := &chargebee.SubscriptionCancelForItemsRequest{
 		CancelOption:                      chargebee.CancelOptionSpecificDate,
 		CancelAt:                          new(at.Unix()),
@@ -54,12 +54,12 @@ func CancelSubscriptionAt(ctx context.Context, s *Subscription, at time.Time) er
 	return saveEnd(ctx, s, response.Subscription)
 }
 
-// CancelNowOption changes what [CancelSubscriptionNow] charges or credits.
+// CancelNowOption changes what [Subscription.CancelNow] charges or credits.
 type CancelNowOption func(*chargebee.SubscriptionCancelForItemsRequest)
 
-// CreditUnusedTime gives the customer credit for the rest of the term. It lowers
-// what they owe on an unpaid invoice. If they've paid, it becomes refundable
-// credit in Chargebee, which isn't money back on their card.
+// CreditUnusedTime gives the customer credit for the rest of the term. It
+// lowers what they owe on an unpaid invoice. If they've paid, it becomes
+// refundable credit in Chargebee, which isn't money back on their card.
 func CreditUnusedTime(request *chargebee.SubscriptionCancelForItemsRequest) {
 	request.CreditOptionForCurrentTermCharges = chargebee.CreditOptionForCurrentTermChargesProrate
 }
@@ -71,10 +71,10 @@ func InvoiceUnbilledCharges(request *chargebee.SubscriptionCancelForItemsRequest
 	request.UnbilledChargesOption = chargebee.UnbilledChargesOptionInvoice
 }
 
-// CancelSubscriptionNow ends the subscription in Chargebee straight away, even
-// if it's in a trial or already set to cancel. It can't be undone. Both s and
-// its row are updated, without waiting for the webhook. Chargebee refuses if
-// the subscription has ended.
+// CancelNow ends the subscription in Chargebee straight away, even if it's in a
+// trial or already set to cancel. It can't be undone. The subscription and its
+// row are updated, without waiting for the webhook. Chargebee refuses if the
+// subscription has ended.
 //
 // The customer still owes any unpaid invoice, and gets no refund or credit for
 // the rest of the term unless you pass [CreditUnusedTime]. To bill what's
@@ -83,8 +83,8 @@ func InvoiceUnbilledCharges(request *chargebee.SubscriptionCancelForItemsRequest
 // It isn't for subscriptions with a contract term, which Chargebee cancels with
 // other options.
 //
-// Like [CancelSubscription], it doesn't check whose subscription it is.
-func CancelSubscriptionNow(ctx context.Context, s *Subscription, options ...CancelNowOption) error {
+// Like [Subscription.Cancel], it doesn't check whose subscription it is.
+func (s *Subscription) CancelNow(ctx context.Context, options ...CancelNowOption) error {
 	request := &chargebee.SubscriptionCancelForItemsRequest{
 		CancelOption:                      chargebee.CancelOptionImmediately,
 		CreditOptionForCurrentTermCharges: chargebee.CreditOptionForCurrentTermChargesNone,
@@ -102,11 +102,11 @@ func CancelSubscriptionNow(ctx context.Context, s *Subscription, options ...Canc
 }
 
 // RemoveScheduledCancellation keeps a subscription that's set to cancel, so it
-// renews as before. Both s and its row are updated, without waiting for the
-// webhook. Chargebee refuses once the subscription has ended.
+// renews as before. The subscription and its row are updated, without waiting
+// for the webhook. Chargebee refuses once the subscription has ended.
 //
-// Like [CancelSubscription], it doesn't check whose subscription it is.
-func RemoveScheduledCancellation(ctx context.Context, s *Subscription) error {
+// Like [Subscription.Cancel], it doesn't check whose subscription it is.
+func (s *Subscription) RemoveScheduledCancellation(ctx context.Context) error {
 	request := &chargebee.SubscriptionRemoveScheduledCancellationRequest{}
 	request.SetContext(ctx)
 	response, err := From(ctx).Client().Subscription.RemoveScheduledCancellation(s.ChargebeeID, request)
