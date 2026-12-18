@@ -289,28 +289,17 @@ Chargebee's API docs are Markdown if you add `.md` to a page's URL, such as
 
 ## Testing
 
-Never call a real site from tests. Point the package at a fake server. The SDK builds the host as `<site>.<domain>`:
+Never call a real site from tests. Use `cashiertest`'s fake Chargebee, and load the `cashier-chargebee-go-testing` skill for
+how:
 
 ```go
-func withChargebee(t *testing.T, answer func(r *http.Request) string) *laraveltest.Client {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(answer(r)))
-	}))
-	t.Cleanup(server.Close)
-	site, domain, _ := strings.Cut(strings.TrimPrefix(server.URL, "http://"), ".")
-
-	return tests.New(t, laraveltest.Env(map[string]string{
-		"CHARGEBEE_SITE": site, "CHARGEBEE_DOMAIN": domain, "CHARGEBEE_PROTOCOL": "http",
-	}))
-}
+client := tests.New(t)
+fake := cashiertest.New(t, client)
+fake.Answer("POST /api/v2/subscriptions/{id}/cancel_for_items", `{"subscription":{"id":"sub_1","status":"non_renewing"}}`)
 ```
 
-- Create users with `ChargebeeID: new("cb_ada")`, which also stops the job from creating a customer.
+- Create users with `ChargebeeID: new("cb_ada")` when the test doesn't need a new customer.
 - Insert subscriptions with `model.Create(ctx, &cashier.Subscription{UserID: user.ID, ...})`.
-- For a webhook, post `{"api_version":"v2","event_type":"customer_changed","content":{"customer":{"id":"cb_ada"}}}` with
-  `SetBasicAuth`. The package then retrieves the customer or subscription, so the fake must answer that too.
 - Set `CustomFields: &chargebee.CustomFields{}` on a `chargebee.Customer` that you build yourself, or `Get` panics.
 
 ## From Cashier for PHP

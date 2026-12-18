@@ -504,6 +504,43 @@ For any other Chargebee call, use the SDK's client:
 response, err := cashier.From(ctx).Client().Customer.Retrieve(request)
 ```
 
+## Testing
+
+`cashiertest` replaces Chargebee with a fake in your tests, so they need no Chargebee site. Tell it how to answer the calls
+that a test makes, then check what your application asked for:
+
+```go
+import "github.com/chargebee/cashier-chargebee-go/cashiertest"
+
+func TestUsersCancelTheirSubscription(t *testing.T) {
+	client := tests.New(t)
+	fake := cashiertest.New(t, client)
+	fake.Answer("POST /api/v2/subscriptions/{id}/cancel_for_items",
+		`{"subscription":{"id":"sub_1","status":"non_renewing","cancelled_at":4102444800}}`)
+	user := client.Create(factories.User, func(u *models.User) { u.ChargebeeID = new("cb_ada") })
+	subscription := cashier.Subscription{UserID: user.ID, ChargebeeID: "sub_1", ChargebeeStatus: "active"}
+	if err := model.Create(client.Context(), &subscription); err != nil {
+		t.Fatal(err)
+	}
+
+	client.ActingAs(&user).Post(fmt.Sprintf("/subscriptions/%d/cancel", subscription.ID), nil).
+		AssertRedirect("/dashboard")
+
+	fake.AssertRequested("POST /api/v2/subscriptions/sub_1/cancel_for_items", func(r cashiertest.Request) bool {
+		return r.Form.Get("end_of_term") == "true"
+	})
+}
+```
+
+- **Answers:** `Answer` answers requests that match a pattern, such as `GET /api/v2/subscriptions/{id}`, with JSON.
+  `Refuse` answers with a `*chargebee.Error`, and `Handle` with your own handler. Anything unanswered gets a 404.
+- **Customers:** the fake creates them, as `cus_test_1`, `cus_test_2`, and so on.
+- **Checks:** `AssertRequested`, `AssertNotRequested`, and `Requested` check what reached it. A failure lists every request.
+- **Webhooks:** `SendWebhook` sends your application an event, with the webhook's credentials.
+
+Keep `CHARGEBEE_DOMAIN` pointing nowhere in your tests' environment, such as `chargebee.invalid`, so a test without the
+fake can't reach a real site.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -525,16 +562,20 @@ cashier.New[models.Team](func(cfg *cashier.Config) { cfg.Table = "teams" })
 
 ## AI coding agents
 
-The package has an [Agent Skill](.agents/skills/cashier-chargebee-go/SKILL.md) that teaches coding agents to use it. Copy it
-into your application, next to Laravel's own:
+The package has two [Agent Skills](.agents/skills) that teach coding agents to use it:
+[`cashier-chargebee-go`](.agents/skills/cashier-chargebee-go/SKILL.md), and
+[`cashier-chargebee-go-testing`](.agents/skills/cashier-chargebee-go-testing/SKILL.md) for tests. Copy them into your
+application, next to Laravel's own:
 
 ```shell
-mkdir -p .agents/skills/cashier-chargebee-go
-cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/.agents/skills/cashier-chargebee-go/SKILL.md" \
-  > .agents/skills/cashier-chargebee-go/SKILL.md
+for skill in cashier-chargebee-go cashier-chargebee-go-testing; do
+  mkdir -p .agents/skills/$skill
+  cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/.agents/skills/$skill/SKILL.md" \
+    > .agents/skills/$skill/SKILL.md
+done
 ```
 
-Then list `cashier-chargebee-go` under Skills in `AGENTS.md`. Copy it again when you update the package.
+Then list both under Skills in `AGENTS.md`. Copy them again when you update the package.
 
 ## Contributing
 

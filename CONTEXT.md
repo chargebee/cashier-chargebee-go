@@ -28,6 +28,8 @@ framework.
 | `invoices.go`, `upcoming_invoice.go` | Invoices, and the estimate of the next one |
 | `webhook.go`, `listen_webhook.go` | The webhook, and the command that forwards events during development |
 | `migrations.go` | `chargebee_id` on the model's table, and `subscriptions` |
+| `cashiertest/` | The fake Chargebee for applications' tests |
+| `hook.go`, `internal/hook/` | What `cashiertest` changes in a `Cashier`, without exporting it from `cashier` |
 
 ### Decisions
 
@@ -42,6 +44,9 @@ framework.
 - **A subscription's methods don't check whose it is.** Each doc comment says so. `FindSubscription` is the safe way to load
   one that a request names.
 - **Say what costs money.** Send the choice to Chargebee explicitly, or document that the site's settings decide.
+- **`cashiertest` swaps the SDK's client after the application starts,** through `internal/hook`, rather than with a
+  `CHARGEBEE_DOMAIN` that each test sets. Applications keep one test environment, and `cashier` exports no setter that
+  production code could misuse.
 - **Creating a customer is idempotent.** The job keeps one idempotency key across its attempts. The SDK's retries are off,
   because they ignore the context.
 - **Only the plan is stored,** not addons or charges. There is no `subscription_items` table, as PHP has.
@@ -111,10 +116,11 @@ Each of these was seen on a real test site in December 2026. Check again before 
 3. **Try the API calls on a test site first,** especially for charges, trials, and subscriptions that are set to cancel. Use
    temporary customers, and delete them. Never put a site's name, key, or data in this repository.
 4. **Write it with tests.** `newApp` in `cashier_test.go` starts an application with a fake Chargebee. Check the exact request,
-   the given and stored model, and that a failure changes nothing.
+   the given and stored model, and that a failure changes nothing. That fake is the package's own: `cashiertest` is for
+   applications. If the feature makes a new call, add it to the testing skill's table.
 5. **Update the docs in the same pull request:** the doc comments, the README, [CHANGELOG.md](CHANGELOG.md), and the
-   [agent skill](.agents/skills/cashier-chargebee-go/SKILL.md). Add what you learned about Chargebee here.
-6. **Show it in the sample application,** and copy the skill there. Merge this repository's pull request first.
+   [agent skills](.agents/skills). Add what you learned about Chargebee here.
+6. **Show it in the sample application,** and copy the skills there. Merge this repository's pull request first.
 
 Before pushing:
 
