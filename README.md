@@ -203,6 +203,18 @@ subscriptions, err := cashier.Subscriptions(ctx, &user)
 
 Each has its Chargebee ID and status, the plan's item price ID and quantity, and when its trial and the subscription end.
 
+To find the one that a request names, such as by an ID in its URL, use `FindSubscription`. It only finds the user's own, so
+nobody can change someone else's by changing the ID:
+
+```go
+subscription, err := cashier.FindSubscription(r, user, id)
+if err != nil {
+	return web.Fail(err) // A 404 if it isn't theirs.
+}
+```
+
+It returns `ErrSubscriptionNotFound` if the subscription doesn't exist or is someone else's.
+
 To check whether a user is subscribed:
 
 ```go
@@ -304,7 +316,7 @@ err := subscription.EndTrial(ctx)
 
 Both return an error if the subscription isn't on a trial, or is set to cancel.
 
-None of these check whose subscription it is, so find it among the current user's.
+None of these check whose subscription it is, so find it with `FindSubscription`.
 
 - A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
 - One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.

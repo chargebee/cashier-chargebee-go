@@ -107,7 +107,7 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 		change(&cfg)
 	}
 	if cfg.Site == "" || cfg.APIKey == "" {
-		return errors.New("Chargebee isn't configured: set CHARGEBEE_SITE and CHARGEBEE_API_KEY")
+		return errors.New("cashier: Chargebee isn't configured: set CHARGEBEE_SITE and CHARGEBEE_API_KEY")
 	}
 
 	if err := c.checkKey(); err != nil {

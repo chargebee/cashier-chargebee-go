@@ -49,6 +49,39 @@ func Subscriptions[T any, PT interface {
 		Get(ctx)
 }
 
+// ErrSubscriptionNotFound is returned by [FindSubscription] for a subscription
+// that doesn't exist or isn't the model's. It wraps the framework's not-found
+// error, so web.Fail answers it with a 404.
+var ErrSubscriptionNotFound = errors.New("cashier: the subscription doesn't exist or isn't the model's")
+
+// FindSubscription returns the model's subscription with the given ID, from the
+// application's database. Use it to find the subscription that a request names,
+// such as in its URL, before changing it: it returns [ErrSubscriptionNotFound]
+// if the subscription is someone else's.
+//
+//	subscription, err := cashier.FindSubscription(r, user, id)
+//	if err != nil {
+//		return web.Fail(err) // A 404 if it isn't theirs.
+//	}
+//	err = subscription.Cancel(r)
+func FindSubscription[T any, PT interface {
+	*T
+	Model
+}](ctx context.Context, m PT, id int64) (*Subscription, error) {
+	found, err := model.Query[Subscription]().
+		WhereEq("user_id", model.Keys([]T{*m})[0]).
+		WhereEq("id", id).
+		First(ctx)
+	if _, ok := errors.AsType[*db.NotFoundError](err); ok {
+		return nil, fmt.Errorf("%w: %w", ErrSubscriptionNotFound, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cashier: finding the subscription: %w", err)
+	}
+
+	return &found, nil
+}
+
 // Valid reports whether the subscription entitles its user to the plan: it's
 // active, in a trial, or cancelled with time left in its term. One that's
 // paused, or hasn't started, isn't valid.

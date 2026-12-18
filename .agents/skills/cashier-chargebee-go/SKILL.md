@@ -17,8 +17,8 @@ cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/READM
 
 ## Rules
 
-1. **Check ownership.** A subscription's methods don't check whose it is. Find it among
-   `cashier.Subscriptions(ctx, user)`, never by an ID from the request alone.
+1. **Check ownership.** A subscription's methods don't check whose it is. Load the one a request names with
+   `cashier.FindSubscription(ctx, user, id)`, which only finds the user's own. Never load it by the ID alone.
 2. **Only sell allowed plans.** Check an item price ID from the browser against your own list before a checkout or swap.
 3. **Check `cashier.Subscribed` before a checkout.** Each checkout starts another subscription.
 4. **Webhooks decide access, not the return URL.** Anyone can visit the URL. A new subscription is saved when its webhook
@@ -159,7 +159,8 @@ func Subscribe(r *web.Request) *web.Response {
 
 ## Subscriptions
 
-`cashier.Subscriptions(ctx, user)` returns them newest first. Use its methods rather than comparing statuses and
+`cashier.Subscriptions(ctx, user)` returns them newest first. `cashier.FindSubscription(ctx, user, id)` returns one of
+them, or `ErrSubscriptionNotFound` if it's missing or someone else's. Use their methods rather than comparing statuses and
 dates. They make no calls:
 
 | Method | True when it's |
@@ -212,15 +213,11 @@ func Cancel(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	subscriptions, err := cashier.Subscriptions(r, models.CurrentUser(r))
+	subscription, err := cashier.FindSubscription(r, models.CurrentUser(r), id)
 	if err != nil {
-		return web.Fail(err)
+		return web.Fail(err) // A 404 if it isn't theirs.
 	}
-	i := slices.IndexFunc(subscriptions, func(s cashier.Subscription) bool { return s.ID == id })
-	if i < 0 {
-		return web.Abort(http.StatusNotFound)
-	}
-	if subscription := &subscriptions[i]; !subscription.Cancelled() {
+	if !subscription.Cancelled() {
 		if err := subscription.Cancel(r); err != nil {
 			return web.Fail(err)
 		}
@@ -235,7 +232,7 @@ func Cancel(r *web.Request) *web.Response {
 | Call | Notes |
 | --- | --- |
 | `Invoices(ctx, &user)` | The latest 24, as `*chargebee.Invoice`. Check `Status`: they may be unpaid or voided. |
-| `subscription.UpcomingInvoice(ctx)` | The next invoice's `Date` and `AmountDue`, or nil if there won't be one. Find it among the user's. |
+| `subscription.UpcomingInvoice(ctx)` | The next invoice's `Date` and `AmountDue`, or nil if there won't be one. Find it with `FindSubscription`. |
 | `InvoicePDFURL(ctx, &user, id)` | Checks that it's the user's, and returns `ErrInvoiceNotFound` if not |
 | `PaymentURL(ctx, &user, returnURL)` | Where the user pays everything they owe |
 | `BillingPortalURL(ctx, &user, returnURL)` | Where they manage cards and billing. The link works once, within an hour. |

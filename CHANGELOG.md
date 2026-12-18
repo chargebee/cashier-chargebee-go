@@ -17,7 +17,8 @@ Catalog 2.0.
 ### Subscriptions
 
 - `CheckoutURL` and `Checkout` sell subscriptions through Chargebee's checkout, with trials and coupons.
-- `Subscriptions`, `Subscribed`, and `SubscribedToPrice` read them from the application's database.
+- `Subscriptions`, `FindSubscription`, `Subscribed`, and `SubscribedToPrice` read them from the application's database.
+  `FindSubscription` only finds the user's own.
 - `Subscription` has `Valid`, `OnTrial`, `HasExpiredTrial`, `Recurring`, `Cancelled`, `OnGracePeriod`, `Ended`, and `Paused`.
 - Its methods change it in Chargebee: `Cancel`, `CancelAt`, and `CancelNow` cancel it, and `RemoveScheduledCancellation` undoes
   the first two.
