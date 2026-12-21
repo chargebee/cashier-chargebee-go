@@ -166,7 +166,7 @@ gofmt -l . && go mod tidy -diff && go vet ./... && go test -race ./...
 Versions follow [semantic versioning](https://semver.org). The first, `v0.1.0-beta.1`, is a beta.
 
 1. Set `Version` in `version.go`, without the `v`, such as `0.1.0-beta.1`.
-2. In the changelog, rename **Unreleased** to the version and date, and start a new one.
+2. In the changelog, rename **Unreleased** to the version and date.
 3. Tag `main` with the same version and a `v`, such as `v0.1.0-beta.1`, and publish a GitHub release. Mark a beta as a pre-release.
 
 ## What's left

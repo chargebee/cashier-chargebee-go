@@ -1,8 +1,7 @@
 # Changelog
 
-Add each change that users of the package will notice under **Unreleased**, in the pull request that makes it.
-
-## Unreleased
+Add each change that users of the package will notice under an **Unreleased** heading at the top, in the pull request that
+makes it. Start that heading if it isn't there.
 
 ## v0.1.0-beta.1 (2026-12-21)
 
