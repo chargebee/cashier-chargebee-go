@@ -125,6 +125,11 @@ If your billable model isn't in `users`, set its table:
 cashier.New[models.Team](func(cfg *cashier.Config) { cfg.Table = "teams" })
 ```
 
+> [!WARNING]
+> Set the table before you first run `laravel migrate`, because the migration adds `chargebee_id` to the table set at that
+> time. If you change it later, the new table gets the column, but the old one keeps its column and its customers' IDs. The
+> `subscriptions` table's column is still called `user_id`, whatever the table is.
+
 <a name="environment-variables"></a>
 
 ### Environment Variables
@@ -187,8 +192,11 @@ customer, err := cashier.SyncCustomer(ctx, &user)
 It sends what `ChargebeeCustomer` returns, and [custom fields](#adding-your-own-fields). Nothing syncs automatically.
 
 - Empty fields keep their value in Chargebee, except that a user with only a first or last name clears the other one.
-- Billing addresses and VAT numbers aren't synced. Use the SDK's `Customer.UpdateBillingInfo`.
 - It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`, or their customer was deleted.
+
+> [!NOTE]
+> Billing addresses and VAT numbers aren't synced, even if `ChargebeeCustomer` returns them. To update them, use the SDK's
+> `Customer.UpdateBillingInfo` through [the client](#other-chargebee-calls).
 
 To take changes the other way, from Chargebee to your users, see [Changes Made in Chargebee](#changes-made-in-chargebee).
 
@@ -421,8 +429,13 @@ link, err := cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly", "su
 
 Chargebee sends users to the URL you pass when they finish or cancel.
 
-- The subscription is [saved](#subscriptions) when Chargebee's webhook arrives, often a few seconds after the user returns.
-  Don't rely on the visit to your URL, which anyone can make.
+> [!WARNING]
+> Checkout needs [webhooks](#handling-chargebee-webhooks). The subscription is saved in your database only when the
+> `subscription_created` webhook arrives, often a few seconds after the user returns. Without it, the user pays, but
+> `cashier.Subscribed` stays false. In development, run [`laravel cashier:listen-webhook`](#webhooks-in-development). In
+> production, [add the webhook in Chargebee](#configuring-webhooks-in-chargebee). Don't rely on the visit to your URL, which
+> anyone can make.
+
 - Each checkout starts another subscription, even if the user has one. Check
   [`cashier.Subscribed`](#checking-subscription-status) first. It can't see a checkout that's open but not paid, so a user
   with two open can still pay for both.
@@ -490,6 +503,11 @@ subscriptions, err := cashier.Subscriptions(ctx, &user)
 ```
 
 Each has its Chargebee ID and status, the plan's item price ID and quantity, and when its trial and the subscription end.
+
+> [!WARNING]
+> A user can have several subscriptions, including ones that have ended, because each checkout starts another. The first
+> one isn't always the one that's in use. To decide what a user can access, use
+> [`cashier.Subscribed`](#checking-subscription-status), or check each subscription's `Valid`.
 
 <a name="finding-a-users-subscription"></a>
 
@@ -612,6 +630,10 @@ err := subscription.Swap(ctx, "pro-usd-yearly", cashier.Prorate)
 - **Not kept:** addons and charges are removed, and a scheduled cancellation is undone.
 - **Refused:** plans in another product family.
 
+> [!WARNING]
+> Swapping removes the subscription's addons and charges, and undoes a scheduled cancellation. To keep addons, change the
+> subscription with the SDK's `Subscription.UpdateForItems` through [the client](#other-chargebee-calls) instead.
+
 <a name="subscription-quantity"></a>
 
 ### Subscription Quantity
@@ -642,7 +664,10 @@ err := subscription.ExtendTrial(ctx, subscription.TrialEndsAt.AddDate(0, 0, 7))
 err := subscription.EndTrial(ctx)
 ```
 
-Both return an error if the subscription isn't on a trial, or is set to cancel.
+> [!WARNING]
+> Both return an error if the subscription isn't on a trial, for example because it's already active, or if it's set to
+> cancel. Check `OnTrial` and `Cancelled` first. `ExtendTrial` also returns one if the new end isn't in the future.
+> `EndTrial` can't be undone: Chargebee invoices the user straight away.
 
 <a name="invoices"></a>
 
@@ -659,8 +684,12 @@ invoices, err := cashier.Invoices(ctx, &user)
 ```
 
 They come from Chargebee each time, so a slow page can load them after the rest. Each is a `*chargebee.Invoice`, with its
-`Id`, `Date`, `Total` in the currency's smallest unit, `CurrencyCode`, and `Status`, which is `paid` only once it's paid.
-Pending invoices are left out, because their totals can still change.
+`Id`, `Date`, `Total`, `CurrencyCode`, and `Status`, which is `paid` only once it's paid. Pending invoices are left out,
+because their totals can still change.
+
+> [!NOTE]
+> Amounts, such as an invoice's `Total` and an upcoming invoice's `AmountDue`, are in the currency's smallest unit, such as
+> cents for USD. A `Total` of `500` in EUR is 5 euros. Format them yourself; the package doesn't format money.
 
 <a name="upcoming-invoices"></a>
 
