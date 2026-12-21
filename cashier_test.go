@@ -47,6 +47,8 @@ type fakeChargebee struct {
 	subscription string
 	estimate     string
 	pricing      string            // The pricing model of every item price.
+	itemType     string            // The type of every item price, if set.
+	updated      string            // The subscription that update_for_items answers with, if set.
 	refusal      string            // The body of a 400 response to every request, if set.
 	env          map[string]string // Settings that connect an application to it.
 	requests     []*http.Request
@@ -81,7 +83,11 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/v2/item_prices/") {
-		io.WriteString(w, `{"item_price":{"pricing_model":"`+f.pricing+`"}}`)
+		io.WriteString(w, `{"item_price":{"pricing_model":"`+f.pricing+`","item_type":"`+f.itemType+`"}}`)
+		return
+	}
+	if f.updated != "" && strings.HasSuffix(r.URL.Path, "/update_for_items") {
+		io.WriteString(w, `{"subscription":`+f.updated+`}`)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/renewal_estimate") {

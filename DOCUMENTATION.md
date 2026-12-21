@@ -33,6 +33,7 @@
   - [Cancelling Immediately](#cancelling-immediately)
   - [Changing Plans](#changing-plans)
   - [Subscription Quantity](#subscription-quantity)
+  - [Adding and Removing Addons](#adding-and-removing-addons)
 - [Subscription Trials](#subscription-trials)
 - [Invoices](#invoices)
   - [Retrieving Invoices](#retrieving-invoices)
@@ -592,7 +593,8 @@ support, err := subscription.HasPrice(ctx, "support-usd-monthly", "support-usd-y
 ```
 
 `HasPrice` doesn't check that the subscription is [valid](#checking-subscription-status), so check `Valid` as well before
-giving access. `cashier.SubscribedToPrice` only looks at plans.
+giving access. `cashier.SubscribedToPrice` only looks at plans. To change a subscription's addons, see
+[Adding and Removing Addons](#adding-and-removing-addons).
 
 - Items are saved by the same [webhooks](#handling-chargebee-webhooks) as their subscription, and by `Swap` and the other
   methods that change it. An item that Chargebee removes is deleted.
@@ -670,13 +672,35 @@ err := subscription.Swap(ctx, "pro-usd-yearly", cashier.Prorate)
 - **`NoProrate`** gives no credit. Moving from monthly to yearly costs the full yearly price now, but moving to a dearer plan
   with the **same billing period is free until the next renewal**. Without either option, your site's proration setting
   decides.
-- **Kept:** the rest of a trial, and the quantity, unless the new plan has a flat fee.
-- **Not kept:** addons and charges are removed, and a scheduled cancellation is undone.
-- **Refused:** plans in another product family.
+- **Kept:** [addons](#adding-and-removing-addons), with their quantities, the rest of a trial, and the plan's quantity, unless
+  the new plan has a flat fee.
+- **Not kept:** charges, and a scheduled cancellation, which is undone so the subscription renews.
+- **Refused:** plans in another product family, and a plan that one of the subscription's addons doesn't suit.
+
+Only the plan changes, so the subscription's addons move to the new plan. What that costs depends on their billing period:
+
+| Addon | New plan | What Chargebee does |
+| --- | --- | --- |
+| Monthly | Monthly | Keeps billing it monthly |
+| Monthly | Yearly | Bills it with the plan, for the whole year: 12 times its monthly price |
+| Any | Another product family | Refuses the swap. Remove the addon first. |
 
 > [!WARNING]
-> Swapping removes the subscription's addons and charges, and undoes a scheduled cancellation. To keep addons, change the
-> subscription with the SDK's `Subscription.UpdateForItems` through [the client](#other-chargebee-calls) instead.
+> Swapping removes the subscription's charges, **including one that waits for an event**, such as a setup fee due when the
+> trial ends. Chargebee does this on any change of plan. If the fee should still be billed, add it to the subscription again
+> in Chargebee. A charge that's already billed is gone either way.
+
+> [!WARNING]
+> Swapping keeps addons. If an addon only makes sense with the old plan, [remove it](#adding-and-removing-addons) first:
+>
+> ```go
+> if err := subscription.RemovePrice(ctx, "basic-support-usd-monthly"); err != nil {
+> 	return err
+> }
+> err := subscription.Swap(ctx, "pro-usd-monthly", cashier.Prorate)
+> ```
+>
+> Each call is its own change in Chargebee. If the swap fails, the addon stays removed.
 
 <a name="subscription-quantity"></a>
 
@@ -694,6 +718,56 @@ err := subscription.UpdateQuantity(ctx, 5, cashier.Prorate)
 - **Kept:** addons, a trial, and a scheduled cancellation.
 - **Refused:** a quantity below 1, and any quantity for a plan with a flat fee.
 
+<a name="adding-and-removing-addons"></a>
+
+### Adding and Removing Addons
+
+To add an addon to a subscription now, pass its item price ID and quantity:
+
+```go
+err := subscription.AddPrice(ctx, "support-usd-monthly", 1, cashier.Prorate)
+if errors.Is(err, cashier.ErrDuplicatePrice) {
+	// It has the addon already. Change its quantity instead.
+}
+```
+
+To change an addon's quantity, such as extra storage:
+
+```go
+err := subscription.UpdateItemQuantity(ctx, "storage-usd-monthly", 5, cashier.Prorate)
+```
+
+To remove an addon, or a charge that hasn't been billed yet:
+
+```go
+err := subscription.RemovePrice(ctx, "support-usd-monthly", cashier.Prorate)
+```
+
+- **`Prorate`** charges for an addon now, for the rest of the term, and credits one that's removed. **`NoProrate`** changes
+  the price only at the next renewal. Without either, your site's proration setting decides. If it's off, **an added addon
+  is free until the next renewal**.
+- **Kept:** the plan, the other items, custom prices, a trial, and a scheduled cancellation.
+- **Refused by `AddPrice`:** an addon that the subscription has (`ErrDuplicatePrice`), a quantity other than 1 for an addon
+  with a flat fee, and plans and charges. Chargebee refuses an addon that doesn't suit the plan, such as one from another
+  product family.
+- **Refused by `UpdateItemQuantity`:** an item that the subscription doesn't have (`ErrSubscriptionItemNotFound`), a
+  quantity below 1, and charges. For the plan, it's the same as `UpdateQuantity`.
+- **Refused by `RemovePrice`:** the plan, which only [cancelling](#cancelling-subscriptions) ends, and an item that the
+  subscription doesn't have in Chargebee (`ErrSubscriptionItemNotFound`).
+
+`AddPrice` checks for a duplicate in your database, and `RemovePrice` checks Chargebee. Like the other methods, none of them
+check whose subscription it is, so find it with [`FindSubscription`](#finding-a-users-subscription).
+
+> [!WARNING]
+> **Chargebee can only remove an item by replacing all of them.** `RemovePrice` retrieves the subscription and sends back
+> every other item as it is: its quantity, and a charge's event, so a charge isn't billed twice. Sending back two kinds of
+> item could bill them again, so `RemovePrice` refuses, without changing anything, when the subscription has another item
+> that's:
+>
+> - billed for a limited number of terms, or
+> - a charge without an event.
+>
+> Remove the item in Chargebee then. The webhook updates your database.
 <a name="subscription-trials"></a>
 
 ## Subscription Trials
