@@ -105,7 +105,10 @@ Each of these was seen on a real test site in December 2026. Check again before 
   sent back keeps its custom price and the trial. The subscription keeps a scheduled cancellation.
 - An item billed for a limited number of terms wasn't checked: `billing_cycles` might restart if it's sent back, or the item
   might bill forever if it isn't. `RemovePrice` refuses when the subscription has one.
-- A monthly addon can stay on a yearly plan, and is then billed for the whole year: 12 times its monthly price.
+- A monthly addon can stay on a yearly plan, and is then billed for the whole year: 12 times its monthly price. At
+  checkout, a monthly addon with a weekly plan is refused: "terms are incompatible".
+- At checkout, a flat-fee item price takes a quantity of 1 or none, and refuses more. Any other needs one, of at least 1.
+  `Checkout` sends 1 unless `Quantities` says otherwise, so it never needs to look up the pricing model.
 
 These were checked on a test site in December 2026.
   Subscriptions with a contract term need `contract_term_cancel_option` instead.
@@ -158,8 +161,7 @@ Versions follow [semantic versioning](https://semver.org). The first will be a b
 
 ## What's left
 
-**If someone needs it:** the quantity at checkout, coupons on existing subscriptions, invoices older than the latest 24, quantities of
-addons at checkout, one-time charges, refunds, managing saved cards,
+**If someone needs it:** coupons on existing subscriptions, invoices older than the latest 24, one-time charges, refunds, managing saved cards,
 subscribing with a saved card, trials without a subscription, and guest checkout.
 
 **Decided against for now:** usage-based billing, feature access by plan, customer credit balances, and tax options.
