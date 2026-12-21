@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ var ErrInvalidCoupon = errors.New("cashier: the coupon can't be used")
 // CheckoutURL returns a link to Chargebee's hosted checkout, where the model's
 // customer pays for a new subscription. itemPriceIDs are a plan's item price,
 // followed by those of any addons and charges to sell with it, one of each.
+// For other quantities, use [Checkout].
 // Chargebee sends the customer to returnURL when they finish or cancel. It
 // returns [ErrCustomerNotFound] if the model has no customer.
 //
@@ -24,17 +26,22 @@ var ErrInvalidCoupon = errors.New("cashier: the coupon can't be used")
 // [Subscriptions] returns it once Chargebee's webhook arrives, often a few
 // seconds after the visit to returnURL, which anyone can make.
 //
-// For a free trial or a coupon, use [Checkout].
+// For a free trial, a coupon, or quantities, use [Checkout].
 func CheckoutURL(ctx context.Context, m Model, returnURL string, itemPriceIDs ...string) (string, error) {
 	return Checkout{ItemPriceIDs: itemPriceIDs, ReturnURL: returnURL}.URL(ctx, m)
 }
 
 // Checkout describes a visit to Chargebee's hosted checkout. [CheckoutURL] is
-// shorter when you don't need a trial or a coupon.
+// shorter when you don't need a trial, a coupon, or quantities.
 type Checkout struct {
 	// ItemPriceIDs are a plan's item price, followed by those of any addons and
-	// charges to sell with it, one of each.
+	// charges to sell with it.
 	ItemPriceIDs []string
+	// Quantities are the quantities of some of ItemPriceIDs, by item price ID,
+	// such as a plan's seats or an addon's extra storage. The others have 1.
+	// Each must be at least 1. Chargebee refuses more than 1 of an item price
+	// with a flat fee.
+	Quantities map[string]int32
 	// ReturnURL is where Chargebee sends the customer when they finish or
 	// cancel.
 	ReturnURL string
@@ -56,6 +63,14 @@ func (c Checkout) URL(ctx context.Context, m Model) (string, error) {
 	if len(c.ItemPriceIDs) == 0 {
 		return "", errors.New("cashier: a checkout needs a plan's item price ID")
 	}
+	for id, quantity := range c.Quantities {
+		if !slices.Contains(c.ItemPriceIDs, id) {
+			return "", fmt.Errorf("cashier: the checkout has a quantity for %s, which isn't one of its item prices", id)
+		}
+		if quantity < 1 {
+			return "", fmt.Errorf("cashier: the checkout's quantity of %s must be at least 1", id)
+		}
+	}
 
 	request := &chargebee.HostedPageCheckoutNewForItemsRequest{
 		Customer:    &chargebee.HostedPageCheckoutNewForItemsCustomer{Id: *m.billable().ChargebeeID},
@@ -67,9 +82,14 @@ func (c Checkout) URL(ctx context.Context, m Model) (string, error) {
 		request.Subscription = &chargebee.HostedPageCheckoutNewForItemsSubscription{TrialEnd: new(c.TrialEnd.Unix())}
 	}
 	for _, id := range c.ItemPriceIDs {
+		quantity, ok := c.Quantities[id]
+		if !ok {
+			quantity = 1
+		}
+		// A flat fee takes 1 or none, and any other price needs one.
 		request.SubscriptionItems = append(request.SubscriptionItems, &chargebee.HostedPageCheckoutNewForItemsSubscriptionItem{
 			ItemPriceId: id,
-			Quantity:    new(int32(1)),
+			Quantity:    new(quantity),
 		})
 	}
 	request.SetContext(ctx)

@@ -21,6 +21,7 @@
   - [Handling Other Events](#handling-other-events)
 - [Checkout](#checkout)
   - [Subscription Checkouts](#subscription-checkouts)
+  - [Checkouts With Quantities](#checkouts-with-quantities)
   - [Checkouts With a Trial](#checkouts-with-a-trial)
   - [Applying Coupons](#applying-coupons)
 - [Subscriptions](#subscriptions)
@@ -423,7 +424,7 @@ link, err := cashier.CheckoutURL(ctx, &user, "https://your-app.com/dashboard", "
 ```
 
 The last argument is the plan's **item price ID** in Chargebee. Add more to sell addons and charges with the plan, one of
-each:
+each. For more than one, see [Checkouts With Quantities](#checkouts-with-quantities).
 
 ```go
 link, err := cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly", "support-usd-monthly", "setup-fee-usd")
@@ -443,6 +444,30 @@ Chargebee sends users to the URL you pass when they finish or cancel.
   with two open can still pay for both.
 - It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`. If Chargebee answers `resource_not_found`,
   an item price ID is wrong.
+
+<a name="checkouts-with-quantities"></a>
+
+### Checkouts With Quantities
+
+To sell more than one of an item price, such as 5 seats of a plan or 3 of an addon for extra storage, describe the checkout
+and give their quantities:
+
+```go
+link, err := cashier.Checkout{
+	ItemPriceIDs: []string{"team-usd-monthly", "support-usd-monthly", "storage-usd-monthly"},
+	Quantities:   map[string]int32{"team-usd-monthly": 5, "storage-usd-monthly": 3},
+	ReturnURL:    "https://your-app.com/dashboard",
+}.URL(ctx, &user)
+```
+
+Item prices without a quantity, such as `support-usd-monthly` here, get 1. The subscription's quantities are
+[saved](#subscription-items) when the webhook arrives: the plan's as the subscription's `Quantity`, and every item's in its
+items.
+
+- **Refused before calling Chargebee:** a quantity below 1, and one for an item price that isn't in `ItemPriceIDs`.
+- **Refused by Chargebee:** more than 1 of an item price with a flat fee (`This param should not be sent for on_off addon
+  type`), and an addon whose billing period doesn't suit the plan's, such as a monthly addon with a weekly plan (`terms are
+  incompatible`).
 
 <a name="checkouts-with-a-trial"></a>
 

@@ -150,8 +150,10 @@ func Subscribe(r *web.Request) *web.Response {
 }
 ```
 
-- `ItemPriceIDs` is the plan's item price, then any addons and charges, one of each.
-- `cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly")` is shorter without a trial or a coupon.
+- `ItemPriceIDs` is the plan's item price, then any addons and charges, one of each unless `Quantities` says otherwise:
+  `Quantities: map[string]int32{"team-usd-monthly": 5}` sells 5 seats. Each must be at least 1, and for an item price in
+  `ItemPriceIDs`. Chargebee refuses more than 1 of a flat fee.
+- `cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly")` is shorter without a trial, a coupon, or quantities.
 - Without `TrialEnd`, the plan's own trial applies.
 - Chargebee refuses two coupons of the same type, with an error that isn't `ErrInvalidCoupon`.
 - To show a discount before the checkout, use the SDK's `Estimate.CreateSubItemEstimate` for each plan. Its variant for a

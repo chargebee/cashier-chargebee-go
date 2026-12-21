@@ -3,6 +3,7 @@ package cashier_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +113,60 @@ func TestCheckoutURLFailures(t *testing.T) {
 	fake.status = http.StatusNotFound
 	if _, err := cashier.CheckoutURL(ctx, &user, "", "wrong"); err == nil || errors.Is(err, cashier.ErrCustomerNotFound) {
 		t.Errorf("got %v, want another error", err)
+	}
+}
+
+func TestCheckoutWithQuantities(t *testing.T) {
+	client, fake := newApp(t)
+	user := User{Billable: cashier.Billable{ChargebeeID: new("cb_123")}}
+	checkout := cashier.Checkout{
+		ItemPriceIDs: []string{"team-monthly", "support-monthly", "storage-monthly"},
+		Quantities:   map[string]int32{"team-monthly": 5, "storage-monthly": 3},
+	}
+
+	if _, err := checkout.URL(client.Context(), &user); err != nil {
+		t.Fatal(err)
+	}
+
+	for param, want := range map[string]string{
+		"subscription_items[item_price_id][0]": "team-monthly",
+		"subscription_items[quantity][0]":      "5",
+		"subscription_items[item_price_id][1]": "support-monthly",
+		"subscription_items[quantity][1]":      "1",
+		"subscription_items[item_price_id][2]": "storage-monthly",
+		"subscription_items[quantity][2]":      "3",
+	} {
+		if got := fake.forms[0].Get(param); got != want {
+			t.Errorf("got %s %q, want %q", param, got, want)
+		}
+	}
+}
+
+func TestCheckoutRefusesQuantities(t *testing.T) {
+	client, fake := newApp(t)
+	ctx := client.Context()
+	user := User{Billable: cashier.Billable{ChargebeeID: new("cb_123")}}
+
+	for name, quantities := range map[string]map[string]int32{
+		"another item price": {"pro-monthly": 2},
+		"zero":               {"basic-monthly": 0},
+		"negative":           {"basic-monthly": -1},
+	} {
+		checkout := cashier.Checkout{ItemPriceIDs: []string{"basic-monthly"}, Quantities: quantities}
+		if _, err := checkout.URL(ctx, &user); err == nil {
+			t.Errorf("%s: got no error", name)
+		}
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("got %d requests, want none", len(fake.requests))
+	}
+
+	// Chargebee refuses more than 1 of a flat fee, which isn't the coupon's fault.
+	fake.refusal = `{"message":"subscription_items[quantity][0] : This param should not be sent for on_off addon type","type":"invalid_request",
+		"api_error_code":"param_wrong_value","param":"subscription_items[quantity][0]","http_status_code":400}`
+	checkout := cashier.Checkout{ItemPriceIDs: []string{"basic-monthly"}, Quantities: map[string]int32{"basic-monthly": 2}}
+	_, err := checkout.URL(ctx, &user)
+	if err == nil || errors.Is(err, cashier.ErrInvalidCoupon) || !strings.Contains(err.Error(), "on_off") {
+		t.Errorf("got %v, want Chargebee's refusal", err)
 	}
 }
