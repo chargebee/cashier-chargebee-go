@@ -4,7 +4,9 @@ Add each change that users of the package will notice under **Unreleased**, in t
 
 ## Unreleased
 
-This will be the first beta, `v0.1.0-beta.1`. It needs Go 1.27, `go.laravel.com` v0.3.0, and a Chargebee site with Product
+## v0.1.0-beta.1 (2026-12-21)
+
+The first beta. It needs Go 1.27, `go.laravel.com` v0.3.0, and a Chargebee site with Product
 Catalog 2.0.
 
 ### Customers

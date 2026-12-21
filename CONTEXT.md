@@ -163,7 +163,7 @@ gofmt -l . && go mod tidy -diff && go vet ./... && go test -race ./...
 
 ## Releasing
 
-Versions follow [semantic versioning](https://semver.org). The first will be a beta, `v0.1.0-beta.1`.
+Versions follow [semantic versioning](https://semver.org). The first, `v0.1.0-beta.1`, is a beta.
 
 1. Set `Version` in `version.go`, without the `v`, such as `0.1.0-beta.1`.
 2. In the changelog, rename **Unreleased** to the version and date, and start a new one.
