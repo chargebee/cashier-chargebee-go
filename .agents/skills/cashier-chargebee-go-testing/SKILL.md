@@ -76,9 +76,13 @@ A subscription that a webhook saves needs its `id`, `customer_id` (the user's `C
 `subscription_items` with one `"item_type":"plan"`. Add `trial_end` and `cancelled_at`, as Unix times, when the test needs
 them.
 
+Every entry in `subscription_items` is saved as a `cashier.SubscriptionItem`, so add `"item_type":"addon"` ones to test code
+that checks addons. A `cashier.Subscription` that a test creates with `model.Create` has no items: create its
+`cashier.SubscriptionItem` rows too, or save it with `SendWebhook`.
+
 - **Cancelling and resuming** save only the answer's `status` and `cancelled_at`.
-- **An `update_for_items` answer** replaces the plan, quantity, and trial too, so give the whole subscription, or the
-  saved plan becomes empty.
+- **An `update_for_items` answer** replaces the plan, quantity, trial, and items too, so give the whole subscription, or the
+  saved plan becomes empty and its addons are deleted.
 
 ## Checking what the application asked for
 

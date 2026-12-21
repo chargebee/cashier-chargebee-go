@@ -49,7 +49,13 @@ framework.
   production code could misuse.
 - **Creating a customer is idempotent.** The job keeps one idempotency key across its attempts. The SDK's retries are off,
   because they ignore the context.
-- **Only the plan is stored,** not addons or charges. There is no `subscription_items` table, as PHP has.
+- **Every item is stored, and the plan twice.** `subscription_items` has the plan, addons, and charges, as PHP's does, with
+  `item_type`, which PHP doesn't store. `subscriptions` keeps the plan's `chargebee_price` and `quantity` too, so the status
+  checks and `SubscribedToPrice` read one row. Every save of a subscription's items replaces them all, in a transaction with
+  the subscription, except a cancel's answer, which can't change them.
+- **Charges are only items while Chargebee keeps them.** One charged straight away never appears in `subscription_items`.
+  One that waits for an event, such as `subscription_activation`, stays after it's charged, and `charged_items` records that.
+  Checked on a test site in December 2026.
 - **Deleting a customer in Chargebee keeps the user,** as in PHP. It clears `chargebee_id` and marks their subscriptions as
   cancelled, because Chargebee sends no events for those.
 
@@ -136,13 +142,10 @@ Versions follow [semantic versioning](https://semver.org). The first will be a b
 2. In the changelog, rename **Unreleased** to the version and date, and start a new one.
 3. Tag `main` with the same version and a `v`, such as `v0.1.0-beta.1`, and publish a GitHub release. Mark a beta as a pre-release.
 
-**Before anyone else can install it,** the repository must be at `github.com/chargebee/cashier-chargebee-go`, the path in
-`go.mod`. `go get` fails from any other.
-
 ## What's left
 
-**If someone needs it:** the quantity at checkout, coupons on existing subscriptions, invoices older than the latest 24, addons
-on existing subscriptions, which need a `subscription_items` table, one-time charges, refunds, managing saved cards,
+**If someone needs it:** the quantity at checkout, coupons on existing subscriptions, invoices older than the latest 24, adding,
+removing, and changing addons on existing subscriptions, quantities of addons at checkout, one-time charges, refunds, managing saved cards,
 subscribing with a saved card, trials without a subscription, and guest checkout.
 
 **Decided against for now:** usage-based billing, feature access by plan, customer credit balances, and tax options.

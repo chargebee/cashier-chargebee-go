@@ -36,3 +36,34 @@ func createSubscriptions() db.Migration {
 		},
 	}
 }
+
+// createSubscriptionItems creates subscription_items, and gives each existing
+// subscription its plan, so it has items before its next webhook. Its addons
+// and charges are saved then.
+func createSubscriptionItems() db.Migration {
+	return db.Migration{
+		Name: "2026_12_21_000001_create_subscription_items_table",
+		Run: func(ctx context.Context) error {
+			err := schema.Create(ctx, "subscription_items", func(t *schema.Blueprint) {
+				t.ID()
+				t.ForeignID("subscription_id").Constrained().CascadeOnDelete()
+				t.String("chargebee_price")
+				t.String("item_type")
+				t.Integer("quantity")
+				t.Timestamps()
+				t.Unique("subscription_id", "chargebee_price")
+			})
+			if err != nil {
+				return err
+			}
+
+			plans := db.Table("subscriptions").
+				SelectRaw("id, chargebee_price, 'plan', quantity, created_at, updated_at").
+				Where("chargebee_price", "<>", "")
+			_, err = db.Table("subscription_items").InsertUsing(ctx,
+				[]string{"subscription_id", "chargebee_price", "item_type", "quantity", "created_at", "updated_at"}, plans)
+
+			return err
+		},
+	}
+}

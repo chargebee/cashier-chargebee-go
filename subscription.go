@@ -22,8 +22,8 @@ type Subscription struct {
 	// ChargebeeID is the subscription's ID in Chargebee.
 	ChargebeeID     string                       `json:"chargebee_id"`
 	ChargebeeStatus chargebee.SubscriptionStatus `json:"chargebee_status"`
-	// ChargebeePrice is the plan's item price ID. Addons and charges aren't
-	// stored.
+	// ChargebeePrice is the plan's item price ID. [Subscription.Items] has
+	// its addons and charges too.
 	ChargebeePrice string     `json:"chargebee_price"`
 	Quantity       int32      `json:"quantity"`
 	TrialEndsAt    *time.Time `json:"trial_ends_at"`
@@ -148,7 +148,7 @@ func Subscribed[T any, PT interface {
 // SubscribedToPrice reports whether the model has a [Subscription.Valid]
 // subscription to a plan with one of the item price IDs, from the application's
 // database. A plan often has several, such as monthly and yearly. Addons and
-// charges don't count.
+// charges don't count: check them with [Subscription.HasPrice].
 func SubscribedToPrice[T any, PT interface {
 	*T
 	Model
@@ -203,7 +203,15 @@ func saveSubscription[T any](ctx context.Context, id string) error {
 
 	values := subscriptionValues(subscription)
 	values["user_id"] = model.Keys([]T{owner})[0]
-	if _, _, err := model.UpdateOrCreate[Subscription](ctx, db.Values{"chargebee_id": id}, values); err != nil {
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		saved, _, err := model.UpdateOrCreate[Subscription](ctx, db.Values{"chargebee_id": id}, values)
+		if err != nil {
+			return err
+		}
+
+		return saveItems(ctx, saved.ID, subscription.SubscriptionItems)
+	})
+	if err != nil {
 		return err
 	}
 	slog.InfoContext(ctx, "Saved a Chargebee subscription.", "subscription", id, "status", subscription.Status)

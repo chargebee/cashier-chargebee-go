@@ -24,6 +24,9 @@ Catalog 2.0.
   the first two.
 - `Swap` changes the plan, and `UpdateQuantity` the quantity, with `Prorate` or `NoProrate`.
 - `ExtendTrial` and `EndTrial` change a trial.
+- A `subscription_items` table keeps each subscription's plan, addons, and charges. `Subscription.Items`, `FindItem`, and
+  `HasPrice` read them. Run `laravel migrate` to create it. Existing subscriptions get their plan straight away, and their
+  addons and charges with their next webhook.
 
 ### Invoices
 

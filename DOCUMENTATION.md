@@ -27,6 +27,7 @@
   - [Retrieving Subscriptions](#retrieving-subscriptions)
   - [Finding a User's Subscription](#finding-a-users-subscription)
   - [Checking Subscription Status](#checking-subscription-status)
+  - [Subscription Items](#subscription-items)
   - [Cancelling Subscriptions](#cancelling-subscriptions)
   - [Resuming Subscriptions](#resuming-subscriptions)
   - [Cancelling Immediately](#cancelling-immediately)
@@ -489,7 +490,7 @@ change, renew, pause, or are cancelled in Chargebee.
 
 - A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
 - One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.
-- Addons and charges aren't saved, only the plan.
+- Its plan, addons, and charges are saved as [items](#subscription-items).
 - A subscription from before you set up the webhook is saved the next time that it changes or renews.
 
 <a name="retrieving-subscriptions"></a>
@@ -557,6 +558,49 @@ To check a single subscription, call its methods:
 | `OnGracePeriod` | Cancelled, with time left. It can still be kept. |
 | `Ended` | Cancelled and over |
 | `Paused` | Paused |
+
+<a name="subscription-items"></a>
+
+### Subscription Items
+
+Each subscription's plan, addons, and charges are stored in the `subscription_items` table, which `laravel migrate` creates.
+To read them, oldest first:
+
+```go
+items, err := subscription.Items(ctx)
+for _, item := range items {
+	fmt.Println(item.ChargebeePrice, item.ItemType, item.Quantity) // support-usd-monthly addon 3
+}
+```
+
+`ItemType` is `chargebee.ItemTypePlan`, `ItemTypeAddon`, or `ItemTypeCharge`. The plan is also on the subscription itself,
+as `ChargebeePrice` and `Quantity`.
+
+To find one item by its item price ID:
+
+```go
+item, err := subscription.FindItem(ctx, "support-usd-monthly")
+if errors.Is(err, cashier.ErrSubscriptionItemNotFound) {
+	// The subscription doesn't have it.
+}
+```
+
+To check whether a subscription has an addon, or any of several item prices:
+
+```go
+support, err := subscription.HasPrice(ctx, "support-usd-monthly", "support-usd-yearly")
+```
+
+`HasPrice` doesn't check that the subscription is [valid](#checking-subscription-status), so check `Valid` as well before
+giving access. `cashier.SubscribedToPrice` only looks at plans.
+
+- Items are saved by the same [webhooks](#handling-chargebee-webhooks) as their subscription, and by `Swap` and the other
+  methods that change it. An item that Chargebee removes is deleted.
+- A charge that's billed straight away isn't kept on the subscription in Chargebee, so it
+  isn't saved. One that waits for an event, such as a setup fee charged when a trial ends, is, and it stays after it's
+  charged.
+- A subscription saved before you updated the package gets its plan when you migrate, and its addons and charges with its
+  next webhook.
 
 <a name="cancelling-subscriptions"></a>
 

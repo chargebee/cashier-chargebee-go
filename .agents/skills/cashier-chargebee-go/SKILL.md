@@ -178,9 +178,18 @@ dates. They make no calls:
 | Field | Meaning |
 | --- | --- |
 | `ChargebeeStatus` | `active`, `in_trial`, `non_renewing` (set to cancel), `paused`, `cancelled`, or `future` |
-| `ChargebeePrice`, `Quantity` | The plan's item price ID. Addons and charges aren't stored. |
+| `ChargebeePrice`, `Quantity` | The plan's item price ID and quantity. Addons and charges are in its items. |
 | `TrialEndsAt` | When the trial ends or ended, or nil |
 | `EndsAt` | When it ends or ended, or nil if it renews |
+
+Its plan, addons, and charges are in the `subscription_items` table, from the database:
+
+- `subscription.Items(ctx)` returns `[]cashier.SubscriptionItem`, each with `ChargebeePrice`, `ItemType`
+  (`chargebee.ItemTypePlan`, `ItemTypeAddon`, or `ItemTypeCharge`), and `Quantity`.
+- `subscription.FindItem(ctx, "support-usd-monthly")` returns one, or `cashier.ErrSubscriptionItemNotFound`.
+- `subscription.HasPrice(ctx, "support-usd-monthly")` is whether it has any of the item prices. It doesn't check `Valid()`,
+  so check both before giving access to an addon. `SubscribedToPrice` only looks at plans.
+- A charge billed straight away isn't stored, because Chargebee doesn't keep it on the subscription.
 
 | Call | What it does |
 | --- | --- |
