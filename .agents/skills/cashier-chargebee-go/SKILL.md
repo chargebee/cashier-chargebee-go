@@ -12,7 +12,7 @@ Never guess its API from Cashier for PHP: the names and behaviour differ. Check 
 
 ```shell
 go doc -all github.com/chargebee/cashier-chargebee-go
-cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/README.md"
+cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/DOCUMENTATION.md"
 ```
 
 ## Rules
