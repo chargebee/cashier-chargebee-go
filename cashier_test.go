@@ -116,6 +116,14 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func newApp(t testing.TB, with ...laraveltest.Option) (*laraveltest.Client, *fakeChargebee) {
 	t.Helper()
 
+	return newAppWithMigrations(t, nil, with...)
+}
+
+// newAppWithMigrations runs the migrations as well as the users table's and the
+// package's, in the order of their names.
+func newAppWithMigrations(t testing.TB, migrations []db.Migration, with ...laraveltest.Option) (*laraveltest.Client, *fakeChargebee) {
+	t.Helper()
+
 	fake := &fakeChargebee{status: http.StatusOK, pricing: "per_unit", customer: `{"id":"cb_123","email":"ada@example.com"}`}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
@@ -136,7 +144,7 @@ func newApp(t testing.TB, with ...laraveltest.Option) (*laraveltest.Client, *fak
 
 	client := laraveltest.New(t, laravel.Options{
 		Drivers: []db.Driver{sqlite.Driver},
-		Migrations: []db.Migration{{
+		Migrations: append([]db.Migration{{
 			Name: "0001_01_01_000000_create_users_table",
 			Run: func(ctx context.Context) error {
 				return schema.Create(ctx, "users", func(table *schema.Blueprint) {
@@ -146,7 +154,7 @@ func newApp(t testing.TB, with ...laraveltest.Option) (*laraveltest.Client, *fak
 					table.Timestamps()
 				})
 			},
-		}},
+		}}, migrations...),
 		Packages: []laravel.Package{cashier.New[User]()},
 	}, with...)
 

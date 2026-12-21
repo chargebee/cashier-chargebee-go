@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chargebee/chargebee-go/v4"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
 
@@ -77,5 +78,11 @@ func updateSubscription(ctx context.Context, s *Subscription, request *chargebee
 		return errors.New("cashier: Chargebee's response has no subscription")
 	}
 
-	return model.Update(ctx, s, subscriptionValues(response.Subscription))
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, s, subscriptionValues(response.Subscription)); err != nil {
+			return err
+		}
+
+		return saveItems(ctx, s.ID, response.Subscription.SubscriptionItems)
+	})
 }

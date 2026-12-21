@@ -127,7 +127,7 @@ func (c *Cashier) Register(app *laravel.Registrar) error {
 	c.config = cfg
 
 	app.Services(c)
-	app.Migrations(addChargebeeID(cfg.Table), createSubscriptions())
+	app.Migrations(addChargebeeID(cfg.Table), createSubscriptions(), createSubscriptionItems())
 	app.Listeners(c.onCreated)
 	app.Commands(&listenWebhook{cashier: c, hasAppURL: env.String("APP_URL", "") != ""})
 	app.Bare(func(route *routing.Router, _ *config.Config) {
