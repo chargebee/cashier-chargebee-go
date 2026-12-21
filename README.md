@@ -1,26 +1,35 @@
 # Cashier for Chargebee (Laravel for Go)
 
-The [Laravel for Go](https://laravel.com/go) counterpart of
-[cashier-chargebee](https://github.com/chargebee/cashier-chargebee). It creates a
-customer in Chargebee for each new user, clears the user's `chargebee_id` when that customer is deleted in Chargebee, and can
-copy changes between the two.
+## Introduction
 
-Needs Go 1.27 and `go.laravel.com` v0.3.0 (Laravel for Go is in beta).
+Cashier for Chargebee provides an expressive, fluent interface to [Chargebee's](https://chargebee.com) subscription billing
+services for [Laravel for Go](https://laravel.com/go) applications. It handles the boilerplate subscription billing code you
+are dreading writing. It creates a Chargebee customer for each user, sells subscriptions through Chargebee's hosted checkout,
+and keeps them in your database with webhooks. It can also cancel, resume, and swap subscriptions, change their quantities,
+manage trials, list invoices, and open the billing portal. A fake Chargebee lets you test all of it.
 
-## Installation
+It's the Go counterpart of [Cashier for Chargebee for Laravel](https://github.com/chargebee/cashier-chargebee).
+
+## Official Documentation
+
+Documentation for Cashier for Chargebee can be found [here](DOCUMENTATION.md).
+
+## Quick Start
+
+Cashier needs Go 1.27 and `go.laravel.com` v0.3.0. Laravel for Go is in beta.
 
 ```shell
 go get github.com/chargebee/cashier-chargebee-go
 ```
 
-Set your site and API key in `.env`. The application doesn't start without them:
+Set your Chargebee site and API key in `.env`:
 
 ```ini
 CHARGEBEE_SITE=acme-test
 CHARGEBEE_API_KEY=test_...
 ```
 
-Embed `cashier.Billable` in your user model, and describe its customer:
+Embed `cashier.Billable` in your user model, install the package in `bootstrap/app.go`, and run `laravel migrate`:
 
 ```go
 type User struct {
@@ -35,552 +44,22 @@ func (u *User) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
 }
 ```
 
-`chargebee` is `github.com/chargebee/chargebee-go/v4`.
-
-Install the package in `bootstrap/app.go`, then run `laravel migrate` to add `chargebee_id` to `users` and create
-`subscriptions`:
-
 ```go
 Packages: []laravel.Package{cashier.New[models.User]()},
 ```
 
-## How it works
-
-`model.Create` dispatches `model.Created[models.User]`, and the package queues a `cashier.CreateCustomer` job for it.
-The job creates the customer and stores its ID in `chargebee_id`.
-
-- A queue worker must be running (`laravel dev` starts one).
-- The job gets 5 tries, with one idempotency key across them, so a retry doesn't create a second customer.
-- Users rolled back with their transaction, or created with a `ChargebeeID`, are skipped.
-- Writes that don't dispatch model events, such as `db.Table` inserts and seeders with `WithoutEvents`, are skipped.
-
-For users that existed before you installed the package:
-
-```go
-customer, err := cashier.CreateAsCustomer(ctx, &user)
-```
-
-It returns `cashier.ErrCustomerAlreadyCreated` if the user already has a `chargebee_id`.
-
-## Updating customers
-
-After a user's details change, send them to Chargebee:
-
-```go
-if err := model.Update(ctx, &user, db.Values{"name": name, "email": email}); err != nil {
-	return err
-}
-customer, err := cashier.SyncCustomer(ctx, &user)
-```
-
-It sends what `ChargebeeCustomer` returns, and [custom fields](#adding-your-own-fields). Nothing syncs automatically.
-
-- Empty fields keep their value in Chargebee, except that a user with only a first or last name clears the other one.
-- Billing addresses and VAT numbers aren't synced. Use the SDK's `Customer.UpdateBillingInfo`.
-- It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`, or their customer was deleted.
-
-### Adding your own fields
-
-Your `users` table can have any columns you like. The package uses only `id` and `chargebee_id`, and sends only what your
-model's methods return. This example adds three columns: one that Chargebee has a field for, one that you made a custom
-field for, and one that stays in your application.
-
-1. Run `laravel make:migration add_profile_to_users_table`, add the columns, and run `laravel migrate`:
-
-   ```go
-   return schema.Alter(ctx, "users", func(table *schema.Blueprint) {
-   	table.String("phone").Default("")
-   	table.String("tier").Default("")
-   	table.String("theme").Default("")
-   })
-   ```
-
-2. Add them to the model, and return the ones for Chargebee:
-
-   ```go
-   type User struct {
-   	// ...
-   	Phone string `json:"phone"`
-   	Tier  string `json:"tier"`
-   	Theme string `json:"theme"` // Only in your table.
-   }
-
-   func (u *User) ChargebeeCustomer() *chargebee.CustomerCreateRequest {
-   	return &chargebee.CustomerCreateRequest{FirstName: u.Name, Email: u.Email, Phone: u.Phone}
-   }
-
-   var _ cashier.CustomFielder = (*User)(nil)
-
-   func (u *User) ChargebeeCustomFields() map[string]string {
-   	return map[string]string{"cf_tier": u.Tier}
-   }
-   ```
-
-3. To also take changes made in Chargebee, return them from [`FromChargebeeCustomer`](#changes-made-in-chargebee):
-
-   ```go
-   values["phone"] = customer.Phone
-   values["tier"] = customer.CustomFields.Get("cf_tier")
-   ```
-
-Both methods are used when the customer is created and by `SyncCustomer`.
-
-| Where the data goes | How |
-| --- | --- |
-| A field that Chargebee has | Return it from `ChargebeeCustomer` |
-| A custom field | Create it in Chargebee for customers, then return it from `ChargebeeCustomFields`. An empty value clears it. |
-| Chargebee, without creating a field | Put it in `MetaData` in `ChargebeeCustomer`. Each sync replaces all of the customer's metadata. |
-| Only your table | Nothing to do |
-
-- Check the spelling of custom fields. Chargebee ignores a name that it doesn't know, without an error.
-- If you already have users, their new column is empty, and syncing it would clear what Chargebee has. Make the column
-  nullable, and leave the custom field out of the map while it's `nil`.
-- In tests, set `CustomFields: &chargebee.CustomFields{}` on a `chargebee.Customer` that you make yourself. Without it, the
-  SDK panics when you read one. Customers from Chargebee always have it.
-
-## Checkout
-
-To sell a subscription, create a link to Chargebee's hosted checkout, and redirect the user to it:
+Then send users to Chargebee's checkout:
 
 ```go
 link, err := cashier.CheckoutURL(ctx, &user, "https://your-app.com/dashboard", "basic-usd-monthly")
 ```
 
-The last argument is the plan's **item price ID** in Chargebee. Add more to sell addons and charges with the plan, one of
-each:
-
-```go
-link, err := cashier.CheckoutURL(ctx, &user, returnURL, "basic-usd-monthly", "support-usd-monthly", "setup-fee-usd")
-```
-
-Chargebee sends users to the URL you pass when they finish or cancel.
-
-To start the subscription with a free trial, describe the checkout and set when the trial ends:
-
-```go
-link, err := cashier.Checkout{
-	ItemPriceIDs: []string{"basic-usd-monthly"},
-	ReturnURL:    "https://your-app.com/dashboard",
-	TrialEnd:     time.Now().AddDate(0, 0, 14),
-}.URL(ctx, &user)
-```
-
-Users are first charged when the trial ends, and count as [subscribed](#subscriptions) during it. Nothing stops a user from
-taking a second trial, so offer one only to users who have had no subscriptions. Without `TrialEnd`, the plan's own trial in
-Chargebee applies.
-
-To apply a coupon, add its ID in Chargebee. It works with or without a trial:
-
-```go
-link, err := cashier.Checkout{
-	ItemPriceIDs: []string{"basic-usd-monthly"},
-	ReturnURL:    "https://your-app.com/dashboard",
-	CouponIDs:    []string{"WELCOME10"},
-}.URL(ctx, &user)
-if errors.Is(err, cashier.ErrInvalidCoupon) {
-	// Tell the user that the code doesn't work.
-}
-```
-
-It returns `cashier.ErrInvalidCoupon` if a coupon doesn't exist, has expired or been used up, or isn't for that plan. Two
-coupons of the same type, such as two that take a percentage off the invoice, are refused with another error.
-
-- The subscription is [saved](#subscriptions) when Chargebee's webhook arrives, often a few seconds after the user returns.
-  Don't rely on the visit to your URL, which anyone can make.
-- Each checkout starts another subscription, even if the user has one. Check [`cashier.Subscribed`](#subscriptions) first.
-  It can't see a checkout that's open but not paid, so a user with two open can still pay for both.
-- It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`. If Chargebee answers `resource_not_found`,
-  an item price ID is wrong.
-
-## Subscriptions
-
-[Webhooks](#webhooks) save users' subscriptions in the `subscriptions` table, and update them when they change, renew, pause,
-or are cancelled in Chargebee. Run `laravel migrate` to create it. To read a user's subscriptions, newest first:
-
-```go
-subscriptions, err := cashier.Subscriptions(ctx, &user)
-```
-
-Each has its Chargebee ID and status, the plan's item price ID and quantity, and when its trial and the subscription end.
-
-To find the one that a request names, such as by an ID in its URL, use `FindSubscription`. It only finds the user's own, so
-nobody can change someone else's by changing the ID:
-
-```go
-subscription, err := cashier.FindSubscription(r, user, id)
-if err != nil {
-	return web.Fail(err) // A 404 if it isn't theirs.
-}
-```
-
-It returns `ErrSubscriptionNotFound` if the subscription doesn't exist or is someone else's.
-
-To check whether a user is subscribed:
-
-```go
-subscribed, err := cashier.Subscribed(ctx, &user)
-```
-
-It's true if any of their subscriptions is active, in a trial, or cancelled with time left in its term. Paused ones don't
-count. To check that it's to certain plans, pass their item price IDs:
-
-```go
-pro, err := cashier.SubscribedToPrice(ctx, &user, "pro-usd-monthly", "pro-usd-yearly")
-```
-
-To check a single subscription, call its methods:
-
-| Method | True when it's |
-| --- | --- |
-| `Valid` | Active, in a trial, or cancelled with time left |
-| `OnTrial` | In its trial, even if it's set to cancel |
-| `HasExpiredTrial` | Past a trial that it had |
-| `Recurring` | Valid, past any trial, and going to renew |
-| `Cancelled` | Cancelled, whether or not it's over |
-| `OnGracePeriod` | Cancelled, with time left. It can still be kept. |
-| `Ended` | Cancelled and over |
-| `Paused` | Paused |
-
-To cancel a subscription at the end of its term, or of its trial:
-
-```go
-err := subscription.Cancel(ctx)
-```
-
-The user stays subscribed until then, and `EndsAt` is when it ends. To undo that before it ends:
-
-```go
-err := subscription.RemoveScheduledCancellation(ctx)
-```
-
-To cancel it at another time in the future instead:
-
-```go
-err := subscription.CancelAt(ctx, time.Now().AddDate(0, 2, 0))
-```
-
-Until then, it renews as usual. If it ends partway through a term, the user gets no credit for the rest.
-
-To end a subscription straight away, even one in a trial or already set to cancel:
-
-```go
-err := subscription.CancelNow(ctx)
-```
-
-This can't be undone. The user gets no refund or credit for the rest of the term, and still owes any unpaid invoice. To
-change that, pass one or both of these:
-
-```go
-err := subscription.CancelNow(ctx, cashier.CreditUnusedTime, cashier.InvoiceUnbilledCharges)
-```
-
-- **`CreditUnusedTime`** gives credit for the rest of the term. It lowers what the user owes on an unpaid invoice. If they've
-  paid, it becomes refundable credit in Chargebee, not money back on their card. Refund it there if you want to.
-- **`InvoiceUnbilledCharges`** invoices charges that Chargebee hasn't billed yet. Without it, your site's cancellation
-  settings decide whether they're invoiced or deleted.
-
-Subscriptions with a contract term need other options, so cancel those with the SDK's `Subscription.CancelForItems`.
-
-To move a subscription to another plan now, pass the plan's item price ID:
-
-```go
-err := subscription.Swap(ctx, "pro-usd-yearly", cashier.Prorate)
-```
-
-- **`Prorate`** charges for the new plan now, less credit for the time left on the old one.
-- **`NoProrate`** gives no credit. Moving from monthly to yearly costs the full yearly price now, but moving to a dearer plan
-  with the **same billing period is free until the next renewal**. Without either option, your site's proration setting
-  decides.
-- **Kept:** the rest of a trial, and the quantity, unless the new plan has a flat fee.
-- **Not kept:** addons and charges are removed, and a scheduled cancellation is undone.
-- **Refused:** plans in another product family.
-
-To change the number of seats, or any other quantity of the plan:
-
-```go
-err := subscription.UpdateQuantity(ctx, 5, cashier.Prorate)
-```
-
-- **`Prorate`** charges for more seats now, for the rest of the term, and credits fewer. **`NoProrate`** changes the price only
-  at the next renewal. Without either, your site's proration setting decides. If it's off, **more seats are free until the
-  next renewal**.
-- **Kept:** addons, a trial, and a scheduled cancellation.
-- **Refused:** a quantity below 1, and any quantity for a plan with a flat fee.
-
-To move the end of a trial, or to end it and charge the user now:
-
-```go
-err := subscription.ExtendTrial(ctx, subscription.TrialEndsAt.AddDate(0, 0, 7))
-err := subscription.EndTrial(ctx)
-```
-
-Both return an error if the subscription isn't on a trial, or is set to cancel.
-
-None of these check whose subscription it is, so find it with `FindSubscription`.
-
-- A subscription that's deleted in Chargebee, on its own or with its customer, stays here as `cancelled`.
-- One that's set to cancel at the end of its term is `non_renewing` until then, and `EndsAt` is when it ends.
-- Addons and charges aren't saved, only the plan.
-- A subscription from before you set up the webhook is saved the next time that it changes or renews.
-- The user model needs an `int64` ID.
-
-## Invoices
-
-To list a user's latest 24 invoices, newest first:
-
-```go
-invoices, err := cashier.Invoices(ctx, &user)
-```
-
-They come from Chargebee each time, so a slow page can load them after the rest. Each is a `*chargebee.Invoice`, with its
-`Id`, `Date`, `Total` in the currency's smallest unit, `CurrencyCode`, and `Status`, which is `paid` only once it's paid.
-Pending invoices are left out, because their totals can still change.
-
-To show what a subscription's next invoice will be, and when:
-
-```go
-next, err := subscription.UpcomingInvoice(ctx)
-if next != nil {
-	fmt.Println(next.Date, next.AmountDue, next.CurrencyCode)
-}
-```
-
-It's Chargebee's estimate, after discounts and credits. During a trial, it's for the first term. It's `nil` if there won't be
-one, because the subscription is paused, has ended, or is set to cancel before then.
-
-To let the user download one as a PDF, redirect them to its link:
-
-```go
-link, err := cashier.InvoicePDFURL(ctx, &user, invoiceID)
-```
-
-It returns `cashier.ErrInvoiceNotFound` if the invoice isn't the user's. The link expires and works for anyone who has it,
-so don't store it.
-
-Chargebee charges a saved card by itself if the customer's automatic collection is on. Otherwise, an invoice stays
-`payment_due` until the user pays it. To let them, redirect them to Chargebee's payment page, which lists everything that
-they owe:
-
-```go
-link, err := cashier.PaymentURL(ctx, &user, "https://your-app.com/dashboard")
-```
-
-The URL is optional. Users return to it once they've paid. If you pass `""`, they stay on Chargebee's page, so open the
-link in a new tab.
-
-> **Only some ports work.** Chargebee accepts a return URL on port 80, 443, 8080, or 8443. Any other, such as
-> `http://localhost:8000`, fails with `redirect_url : Only [443, 80, 8443, 8080] ports are allowed`. Pass `""` there, or
-> run your app on port 8443. The checkout and the billing portal don't have this limit.
-
-A user with unpaid invoices can still be [`Subscribed`](#subscriptions).
-
-## Billing portal
-
-Users can manage their payment methods, invoices, and subscriptions in Chargebee's self-serve portal.
-
-First, let the API open the portal. It's a setting of each Chargebee site, so do this for your test and live sites:
-
-1. In Chargebee, go to **Settings > Configure Chargebee > Customer Facing Essentials > Checkout and Self Serve Portal >
-   Portal**.
-2. Turn on **Allow access to customer portal via API**, and save.
-
-Then create a link, and redirect the user to it:
-
-```go
-link, err := cashier.BillingPortalURL(ctx, &user, "https://your-app.com/dashboard")
-```
-
-Users return to the URL you pass when they log out of the portal. The link logs them in, works once, and expires after an
-hour, so create one for each visit and don't store it.
-
-| Error | Cause |
-| --- | --- |
-| `Customer portal access via API is disabled` (`portal_access_disabled_for_api`) | The setting above is off for the site in `CHARGEBEE_SITE`. |
-| `cashier.ErrCustomerNotFound` | The user has no `chargebee_id`, or their customer was deleted. |
-
-## Webhooks
-
-When a customer is deleted in Chargebee, the `customer_deleted` webhook clears the `chargebee_id` of their user, as
-Cashier for PHP does. The user stays. The `customer_changed` webhook can [update the user](#changes-made-in-chargebee).
-The package adds the route, `POST /chargebee/webhook`.
-
-Choose a username and password, and set them in `.env`. Every webhook gets a `401` until you do:
-
-```ini
-CASHIER_WEBHOOK_USERNAME=chargebee
-CASHIER_WEBHOOK_PASSWORD=a-long-random-password
-```
-
-### In development
-
-Chargebee can't reach `localhost`, so the [Chargebee CLI](https://www.chargebee.com/docs/cli/listen) forwards your test
-site's events to you. Install version 1.5.7 or later, with `npm install -g @chargebee/cli`, and set your site's region in
-`.env`: `us`, `eu`, or `au`.
-
-```ini
-CHARGEBEE_REGION=us
-```
-
-With your application running, start forwarding in another terminal:
-
-```shell
-laravel cashier:listen-webhook
-```
-
-This runs `chargebee listen --forward-to http://localhost:8000/chargebee/webhook` for the site in `.env`, and sends the
-webhook's username and password with each event. The address comes from `APP_URL` in `.env`, or
-is `http://localhost:8000` if that isn't set. You don't need a webhook in Chargebee.
-
-| Flag | Purpose |
-| --- | --- |
-| `--forward-to` | Another URL to forward to, instead of the webhook on `APP_URL` |
-| `--events` | Forward only these events, such as `customer_deleted,payment_failed` |
-
-| Problem | Cause |
-| --- | --- |
-| "Ready!", but no events arrive | `CHARGEBEE_REGION` is wrong. The CLI doesn't report it. |
-| `→ failed: Unable to forward` | `APP_URL` isn't where the application runs. Match its port to `SERVER_PORT`. |
-| `→ 401` | The CLI is older than 1.5.7, so it sends no login, or the application started before you changed `.env`. |
-
-### In production
-
-In Chargebee, go to **Settings > Configure Chargebee > API Keys and Webhooks > Webhooks**, and add a webhook:
-
-- **URL:** `https://your-app.com/chargebee/webhook`
-- **Basic authentication:** the same username and password
-- **API version:** V2
-- **Events:** `customer_deleted`, `customer_changed`, the `subscription_` events for being created, started, activated,
-  changed, renewed, paused, resumed, cancelled, reactivated, and deleted, for a cancellation being scheduled or removed, and
-  for a trial being extended, and any others that you handle. Include the "with backdating" ones if you backdate
-
-### Changes made in Chargebee
-
-To update users when their customer changes in Chargebee, add a method to your model that returns the columns to update.
-Without it, those changes are ignored:
-
-```go
-var _ cashier.CustomerReceiver = (*User)(nil)
-
-func (u *User) FromChargebeeCustomer(customer *chargebee.Customer) db.Values {
-	values := db.Values{"name": customer.FirstName}
-	if customer.Email != "" {
-		values["email"] = strings.ToLower(customer.Email)
-	}
-	return values
-}
-```
-
-- If users log in with their email, anyone who can edit customers in Chargebee can change that login. Leave `email` out
-  to prevent it.
-- The package retrieves the customer from Chargebee for each event, because events may arrive late or out of order.
-- If another user already has the email, and the column is unique, nothing is updated and a warning is logged.
-
-### Handling other events
-
-The package dispatches `cashier.WebhookReceived` for every webhook, after handling it. Listen for it in
-`listeners/listeners.go` to handle other events, or to do more when a customer is deleted:
-
-```go
-func HandleChargebee(ctx context.Context, e cashier.WebhookReceived) error {
-	if e.Type != chargebee.EventTypePaymentFailed {
-		return nil
-	}
-	var failed webhook.PaymentFailedEvent
-	if err := json.Unmarshal(e.Payload, &failed); err != nil {
-		return err
-	}
-	// ...
-	return nil
-}
-```
-
-If a listener returns an error, the webhook answers `500` and Chargebee sends it again.
-
-## Other calls
-
-For any other Chargebee call, use the SDK's client:
-
-```go
-response, err := cashier.From(ctx).Client().Customer.Retrieve(request)
-```
-
-## Testing
-
-`cashiertest` replaces Chargebee with a fake in your tests, so they need no Chargebee site. Tell it how to answer the calls
-that a test makes, then check what your application asked for:
-
-```go
-import "github.com/chargebee/cashier-chargebee-go/cashiertest"
-
-func TestUsersCancelTheirSubscription(t *testing.T) {
-	client := tests.New(t)
-	fake := cashiertest.New(t, client)
-	fake.Answer("POST /api/v2/subscriptions/{id}/cancel_for_items",
-		`{"subscription":{"id":"sub_1","status":"non_renewing","cancelled_at":4102444800}}`)
-	user := client.Create(factories.User, func(u *models.User) { u.ChargebeeID = new("cb_ada") })
-	subscription := cashier.Subscription{UserID: user.ID, ChargebeeID: "sub_1", ChargebeeStatus: "active"}
-	if err := model.Create(client.Context(), &subscription); err != nil {
-		t.Fatal(err)
-	}
-
-	client.ActingAs(&user).Post(fmt.Sprintf("/subscriptions/%d/cancel", subscription.ID), nil).
-		AssertRedirect("/dashboard")
-
-	fake.AssertRequested("POST /api/v2/subscriptions/sub_1/cancel_for_items", func(r cashiertest.Request) bool {
-		return r.Form.Get("end_of_term") == "true"
-	})
-}
-```
-
-- **Answers:** `Answer` answers requests that match a pattern, such as `GET /api/v2/subscriptions/{id}`, with JSON.
-  `Refuse` answers with a `*chargebee.Error`, and `Handle` with your own handler. Anything unanswered gets a 404.
-- **Customers:** the fake creates them, as `cus_test_1`, `cus_test_2`, and so on.
-- **Checks:** `AssertRequested`, `AssertNotRequested`, and `Requested` check what reached it. A failure lists every request.
-- **Webhooks:** `SendWebhook` sends your application an event, with the webhook's credentials.
-
-Keep `CHARGEBEE_DOMAIN` pointing nowhere in your tests' environment, such as `chargebee.invalid`, so a test without the
-fake can't reach a real site.
-
-## Configuration
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `CHARGEBEE_SITE` | | Your site's name |
-| `CHARGEBEE_API_KEY` | | Your site's API key |
-| `CHARGEBEE_DOMAIN` | `chargebee.com` | Another API domain, such as a fake server's |
-| `CHARGEBEE_PROTOCOL` | `https` | Used only with `CHARGEBEE_DOMAIN` |
-| `CHARGEBEE_REGION` | | Your site's region, for `cashier:listen-webhook`: `us`, `eu`, or `au` |
-| `CASHIER_WEBHOOK_USERNAME` | | The webhook's basic auth username |
-| `CASHIER_WEBHOOK_PASSWORD` | | The webhook's basic auth password |
-| `CASHIER_PATH` | `chargebee` | The prefix of the webhook's URL |
-
-If your billable model isn't in `users`, set its table:
-
-```go
-cashier.New[models.Team](func(cfg *cashier.Config) { cfg.Table = "teams" })
-```
-
-## AI coding agents
-
-The package has two [Agent Skills](.agents/skills) that teach coding agents to use it:
-[`cashier-chargebee-go`](.agents/skills/cashier-chargebee-go/SKILL.md), and
-[`cashier-chargebee-go-testing`](.agents/skills/cashier-chargebee-go-testing/SKILL.md) for tests. Copy them into your
-application, next to Laravel's own:
-
-```shell
-for skill in cashier-chargebee-go cashier-chargebee-go-testing; do
-  mkdir -p .agents/skills/$skill
-  cat "$(go list -m -f '{{.Dir}}' github.com/chargebee/cashier-chargebee-go)/.agents/skills/$skill/SKILL.md" \
-    > .agents/skills/$skill/SKILL.md
-done
-```
-
-Then list both under Skills in `AGENTS.md`. Copy them again when you update the package.
+Read the [documentation](DOCUMENTATION.md) for webhooks, subscriptions, invoices, and testing.
 
 ## Contributing
 
-Read [CONTEXT.md](CONTEXT.md) first. It has the decisions behind the package, what we learned about Chargebee, and how to add a
-feature. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Read [CONTEXT.md](CONTEXT.md) first. It has the decisions behind the package, what we learned about Chargebee, and how to
+add a feature. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ```shell
 go test ./...
@@ -588,7 +67,7 @@ go test ./...
 
 The tests use a fake Chargebee, so they need no site or API key.
 
-## Security vulnerabilities
+## Security Vulnerabilities
 
 Please review [our security policy](SECURITY.md) on how to report security vulnerabilities. Don't open an issue or a pull
 request for one.
@@ -599,6 +78,7 @@ Cashier for Chargebee (Laravel for Go) is open-sourced software licensed under t
 
 ## Credits
 
-This package follows [cashier-chargebee](https://github.com/chargebee/cashier-chargebee), which is based on
-[Laravel Cashier](https://github.com/laravel/cashier) by [Taylor Otwell](https://github.com/taylorotwell). We sincerely thank
-Taylor and all of its contributors.
+This package follows [Cashier for Chargebee for Laravel](https://github.com/chargebee/cashier-chargebee), which is an adapted
+version for Chargebee of the [Laravel Cashier](https://github.com/laravel/cashier) package created by
+[Taylor Otwell](https://github.com/taylorotwell). We sincerely thank Taylor and all the contributors of these packages for
+their contributions.

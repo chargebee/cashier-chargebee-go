@@ -1,7 +1,7 @@
 # Context for developing this package
 
 What isn't obvious from the code: why it is the way it is, what we learned about Chargebee, and how we add to it. Read it
-before you change the package. To **use** the package, read the [README](README.md).
+before you change the package. To **use** the package, read [DOCUMENTATION.md](DOCUMENTATION.md).
 
 ## What this is
 
@@ -10,7 +10,7 @@ The [Laravel for Go](https://laravel.com/go) (`go.laravel.com`) counterpart of
 framework.
 
 - **PHP is the reference for behaviour.** Read its version of a feature first. Where this package differs on purpose, say so
-  in the doc comment, the README, or [below](#where-it-differs-from-php).
+  in the doc comment, DOCUMENTATION.md, or [below](#where-it-differs-from-php).
 - **Keep it small.** Wrap what most applications need. For the rest, `cashier.From(ctx).Client()` is the SDK's client.
 - A separate sample application shows every feature in a browser. It builds against a local copy of this repository, so the
   checked-out branch must have what it uses.
@@ -118,7 +118,7 @@ Each of these was seen on a real test site in December 2026. Check again before 
 4. **Write it with tests.** `newApp` in `cashier_test.go` starts an application with a fake Chargebee. Check the exact request,
    the given and stored model, and that a failure changes nothing. That fake is the package's own: `cashiertest` is for
    applications. If the feature makes a new call, add it to the testing skill's table.
-5. **Update the docs in the same pull request:** the doc comments, the README, [CHANGELOG.md](CHANGELOG.md), and the
+5. **Update the docs in the same pull request:** the doc comments, [DOCUMENTATION.md](DOCUMENTATION.md), [CHANGELOG.md](CHANGELOG.md), and the
    [agent skills](.agents/skills). Add what you learned about Chargebee here.
 6. **Show it in the sample application,** and copy the skills there. Merge this repository's pull request first.
 
