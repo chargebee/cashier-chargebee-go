@@ -70,6 +70,7 @@ What each call of the package asks Chargebee for:
 | `UpdateItemQuantity` | `POST /api/v2/subscriptions/{id}/update_for_items` | `{"subscription":{...}}` |
 | `RemovePrice` | `GET /api/v2/subscriptions/{id}`, then `update_for_items` | The subscription with every item, then without the removed one |
 | `UpcomingInvoice` | `GET /api/v2/subscriptions/{id}/renewal_estimate` | `{"estimate":{"subscription_estimate":{"next_billing_at":...},"invoice_estimate":{"amount_due":...}}}` |
+| `InvoicePrice`, `Tab.Invoice` | `POST /api/v2/invoices/create_for_charge_items_and_charges` | `{"invoice":{"id":"1","status":"paid"}}` |
 | `Invoices` | `GET /api/v2/invoices` | `{"list":[{"invoice":{...}}]}` |
 | `InvoicePDFURL` | `GET /api/v2/invoices/{id}`, then `POST /api/v2/invoices/{id}/pdf` | `{"invoice":{"id":"1","customer_id":"cb_ada"}}`, then `{"download":{"download_url":"https://..."}}` |
 | A `subscription_` event | `GET /api/v2/subscriptions/{id}` | `{"subscription":{...}}` |

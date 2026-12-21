@@ -25,7 +25,10 @@ framework.
 | `checkout.go`, `payment.go`, `billing_portal.go` | Links to Chargebee's hosted pages |
 | `subscription.go` | The `subscriptions` table's model, its checks, and saving it from webhooks |
 | `cancel_subscription.go`, `swap_subscription.go`, `quantity.go`, `trial.go` | Changing a subscription |
+| `subscription_items.go` | The `subscription_items` table's model: a subscription's plan, addons, and charges |
+| `change_items.go` | Adding, changing, and removing addons |
 | `invoices.go`, `upcoming_invoice.go` | Invoices, and the estimate of the next one |
+| `tab.go` | Single charges: `InvoicePrice` and `Tab` |
 | `webhook.go`, `listen_webhook.go` | The webhook, and the command that forwards events during development |
 | `migrations.go` | `chargebee_id` on the model's table, and `subscriptions` |
 | `cashiertest/` | The fake Chargebee for applications' tests |
@@ -107,6 +110,13 @@ Each of these was seen on a real test site in December 2026. Check again before 
   might bill forever if it isn't. `RemovePrice` refuses when the subscription has one.
 - A monthly addon can stay on a yearly plan, and is then billed for the whole year: 12 times its monthly price. At
   checkout, a monthly addon with a weekly plan is refused: "terms are incompatible".
+- `invoices/create_for_charge_items_and_charges` takes only charge item prices: a plan or an addon is refused, with
+  `charge item price must be present`. A flat fee refuses a quantity above 1, and item prices in two currencies are refused.
+  `charges` need `currency_code` even next to item prices, and a description each.
+- With automatic collection on and no card, it's refused with `payment_method_not_present`, and no invoice is made. With it
+  off, the invoice is `payment_due`. A declined card gives a `payment_due` invoice and no error. Saving a card turns
+  automatic collection on. The same idempotency key returns the first invoice, and charges nothing more.
+- A paid invoice can't be deleted, but deleting its customer removes it, which is how the probes clean up.
 - At checkout, a flat-fee item price takes a quantity of 1 or none, and refuses more. Any other needs one, of at least 1.
   `Checkout` sends 1 unless `Quantities` says otherwise, so it never needs to look up the pricing model.
 
@@ -161,7 +171,7 @@ Versions follow [semantic versioning](https://semver.org). The first will be a b
 
 ## What's left
 
-**If someone needs it:** coupons on existing subscriptions, invoices older than the latest 24, one-time charges, refunds, managing saved cards,
+**If someone needs it:** coupons on existing subscriptions, invoices older than the latest 24, payment intents, refunds, managing saved cards,
 subscribing with a saved card, trials without a subscription, and guest checkout.
 
 **Decided against for now:** usage-based billing, feature access by plan, customer credit balances, and tax options.

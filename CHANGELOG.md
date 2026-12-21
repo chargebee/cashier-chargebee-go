@@ -34,6 +34,8 @@ Catalog 2.0.
 
 - `Invoices`, `InvoicePDFURL`, and `Subscription.UpcomingInvoice` show what was and will be billed.
 - `PaymentURL` links to Chargebee's page for paying unpaid invoices.
+- `InvoicePrice` and `Tab` charge a user once, outside any subscription: for charge item prices, custom amounts, or both.
+  `ErrNoPaymentMethod` says the user has no saved card to charge.
 
 ### Webhooks
 

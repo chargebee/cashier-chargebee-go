@@ -256,9 +256,14 @@ func Cancel(r *web.Request) *web.Response {
 | `InvoicePDFURL(ctx, &user, id)` | Checks that it's the user's, and returns `ErrInvoiceNotFound` if not |
 | `PaymentURL(ctx, &user, returnURL)` | Where the user pays everything they owe |
 | `BillingPortalURL(ctx, &user, returnURL)` | Where they manage cards and billing. The link works once, within an hour. |
+| `InvoicePrice(ctx, &user, "setup-fee-usd", 1)` | Charges once, outside any subscription. Only charge item prices. |
+| `cashier.Tab{...}.Invoice(ctx, &user)` | Several charge item prices, `Quantities`, custom `Charges` with `CurrencyCode`, `CouponIDs`, `IdempotencyKey` |
 
 - `PaymentURL` accepts a return URL only on port 80, 443, 8080, or 8443. For `http://localhost:8000`, pass `""` and open the
   link in a new tab. The checkout and the portal take any port.
+- A single charge returns the `*chargebee.Invoice`, which may be unpaid: check `Status`. A declined card gives
+  `payment_due` and no error. No card with automatic collection on gives `cashier.ErrNoPaymentMethod`. Give a `Tab` an
+  `IdempotencyKey`, such as the order's ID, so a retry doesn't charge twice. No webhook saves anything for it.
 - The portal fails with `portal_access_disabled_for_api` until **Allow access to customer portal via API** is on, in the
   Chargebee site's portal settings.
 
@@ -343,7 +348,9 @@ fake.Answer("POST /api/v2/subscriptions/{id}/cancel_for_items", `{"subscription"
 | `updateQuantity($qty, $price)` | `subscription.UpdateItemQuantity` |
 | `invoices()`, `upcomingInvoice()`, `downloadInvoice()` | `cashier.Invoices`, `subscription.UpcomingInvoice`, `cashier.InvoicePDFURL` |
 | `billingPortalUrl()` | `cashier.BillingPortalURL` |
+| `invoicePrice()` | `cashier.InvoicePrice` |
+| `newInvoice()->tabPrice()->tabFor()->invoice()` | `cashier.Tab{ItemPriceIDs, Quantities, Charges}.Invoice` |
 
-**Not in the package:** creating subscriptions without the checkout, pausing, coupons on existing subscriptions, managing saved cards, one-time charges, refunds,
+**Not in the package:** creating subscriptions without the checkout, pausing, coupons on existing subscriptions, managing saved cards, payment intents (`pay`, `findPayment`), refunds,
 usage-based billing, feature access, credit balances, tax options, and guest checkout. Say so, and use the SDK's client
 rather than inventing a method. The webhook updates the `subscriptions` table afterwards.
