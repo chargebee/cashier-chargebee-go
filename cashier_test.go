@@ -108,6 +108,9 @@ func (f *fakeChargebee) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v2/invoices/inv_1":
 		io.WriteString(w, `{"invoice":{"id":"inv_1","customer_id":"cb_ada"}}`)
 		return
+	case "/api/v2/invoices/create_for_charge_items_and_charges":
+		io.WriteString(w, `{"invoice":{"id":"inv_3","customer_id":"cb_123","status":"paid","total":45000}}`)
+		return
 	case "/api/v2/invoices/inv_1/pdf":
 		io.WriteString(w, `{"download":{"download_url":"https://acme-test.chargebee.com/invoice.pdf"}}`)
 		return

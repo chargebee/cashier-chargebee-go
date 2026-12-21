@@ -36,6 +36,10 @@
   - [Subscription Quantity](#subscription-quantity)
   - [Adding and Removing Addons](#adding-and-removing-addons)
 - [Subscription Trials](#subscription-trials)
+- [Single Charges](#single-charges)
+  - [Charging a Price](#charging-a-price)
+  - [Charging Several Things at Once](#charging-several-things-at-once)
+  - [Paid and Unpaid Charges](#paid-and-unpaid-charges)
 - [Invoices](#invoices)
   - [Retrieving Invoices](#retrieving-invoices)
   - [Upcoming Invoices](#upcoming-invoices)
@@ -811,6 +815,92 @@ err := subscription.EndTrial(ctx)
 > Both return an error if the subscription isn't on a trial, for example because it's already active, or if it's set to
 > cancel. Check `OnTrial` and `Cancelled` first. `ExtendTrial` also returns one if the new end isn't in the future.
 > `EndTrial` can't be undone: Chargebee invoices the user straight away.
+
+<a name="single-charges"></a>
+
+## Single Charges
+
+<a name="charging-a-price"></a>
+
+### Charging a Price
+
+To charge a user once, outside any subscription, invoice them for a **charge** item price from your Chargebee catalog,
+such as a setup fee:
+
+```go
+invoice, err := cashier.InvoicePrice(ctx, &user, "setup-fee-usd", 1)
+```
+
+Chargebee creates the invoice straight away and charges the user's saved card. The last argument is the quantity.
+`InvoicePrice` returns the `*chargebee.Invoice`. Check its `Status`: the charge isn't always paid. See
+[Paid and Unpaid Charges](#paid-and-unpaid-charges).
+
+- Only charge item prices can be invoiced. Chargebee refuses plans and addons: `charge item price must be present to create
+  invoice`.
+- A flat-fee item price takes a quantity of 1, and Chargebee refuses more: `This param should not be sent for on_off addon
+  type`.
+- It returns `cashier.ErrCustomerNotFound` if the user has no `chargebee_id`.
+
+<a name="charging-several-things-at-once"></a>
+
+### Charging Several Things at Once
+
+To put several charge item prices on one invoice, or amounts that aren't in your catalog, describe a **tab** and invoice
+it:
+
+```go
+invoice, err := cashier.Tab{
+	ItemPriceIDs:   []string{"tshirt-usd", "mug-usd"},
+	Quantities:     map[string]int32{"tshirt-usd": 5},
+	Charges:        []cashier.Charge{{Amount: 500, Description: "Gift wrapping"}},
+	CurrencyCode:   "USD",
+	CouponIDs:      []string{"SUMMER21SALE"},
+	IdempotencyKey: "order-" + order.ID,
+}.Invoice(ctx, &user)
+```
+
+- `Quantities` works as at [checkout](#checkouts-with-quantities): item prices without a quantity get 1.
+- `Charges` are custom amounts, in the currency's smallest unit, such as cents. Each needs a description, which is the
+  invoice line's text. With `Charges`, `CurrencyCode` is required, even when there are item prices too.
+- The item prices must all be in the same currency.
+- `CouponIDs` apply coupons. If Chargebee refuses one, it returns `cashier.ErrInvalidCoupon` and no invoice is created.
+
+> [!WARNING]
+> **Charge once.** Without `IdempotencyKey`, every call creates another invoice, so a double-click or a retried request
+> charges the user twice. Pass a key that's the same each time the user asks for the same thing, such as the ID of the
+> order in your database. Chargebee then answers a repeated request with the first invoice, and charges nothing more.
+> `InvoicePrice` has no key, so use a `Tab` when that matters.
+
+<a name="paid-and-unpaid-charges"></a>
+
+### Paid and Unpaid Charges
+
+What comes back depends on the user's card:
+
+| What happened | Result |
+| --- | --- |
+| The user's saved card was charged | `invoice.Status` is `chargebee.InvoiceStatusPaid` |
+| The user has no saved card, and their automatic collection is off | `chargebee.InvoiceStatusPaymentDue` |
+| The card was declined | `chargebee.InvoiceStatusPaymentDue`, and no error |
+| The user has no saved card, but their automatic collection is on | `cashier.ErrNoPaymentMethod`, and no invoice |
+
+```go
+invoice, err := cashier.InvoicePrice(ctx, &user, "setup-fee-usd", 1)
+if errors.Is(err, cashier.ErrNoPaymentMethod) {
+	// Send them to the billing portal to add a card.
+}
+if err == nil && invoice.Status != chargebee.InvoiceStatusPaid {
+	// Send them to cashier.PaymentURL to pay it.
+}
+```
+
+Chargebee retries a declined charge as your site's dunning settings say. The user can also pay it at
+[`cashier.PaymentURL`](#paying-invoices). Saving a card turns the customer's automatic collection on.
+
+> [!NOTE]
+> A single charge isn't a subscription, so no webhook changes your database. If you record the purchase, do it with the
+> returned invoice. To hear when an unpaid one is paid later, listen for `invoice_updated` or `payment_succeeded` with
+> [`WebhookReceived`](#handling-other-events).
 
 <a name="invoices"></a>
 
