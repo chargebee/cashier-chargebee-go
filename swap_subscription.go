@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/chargebee/chargebee-go/v4"
 	"go.laravel.com/db"
@@ -15,10 +14,19 @@ import (
 // ID. The subscription and its row are updated, without waiting for the
 // webhook.
 //
+// Only the plan changes. Addons stay, with their quantities, so they must
+// suit the new plan: Chargebee refuses the swap if one doesn't, such as one
+// from another product family. Remove it first with
+// [Subscription.RemovePrice]. A monthly addon can stay on a yearly plan, and
+// is then billed with it, for the whole year.
+//
+// Chargebee removes the subscription's charges, including one that waits for
+// an event, such as a setup fee due when the trial ends: add it again in
+// Chargebee if it should still be billed. A scheduled cancellation is undone,
+// so the subscription renews.
+//
 // The rest of a trial is kept, and so is the quantity, unless the new plan has
-// a flat fee. Addons and charges are removed. A scheduled cancellation is
-// undone, so the subscription renews. Chargebee refuses a plan from another
-// product family.
+// a flat fee. Chargebee refuses a plan from another product family.
 //
 // The site's proration setting decides what the customer pays now, unless you
 // pass [Prorate] or [NoProrate]. With proration, they pay for the new plan and
@@ -30,21 +38,20 @@ import (
 func (s *Subscription) Swap(ctx context.Context, plan string, options ...UpdateOption) error {
 	item := &chargebee.SubscriptionUpdateForItemsSubscriptionItem{ItemPriceId: plan}
 	// Chargebee refuses a quantity for a flat-fee plan, and needs one for any other.
-	flat, err := hasFlatFee(ctx, plan)
+	price, err := retrieveItemPrice(ctx, plan)
 	if err != nil {
 		return err
 	}
-	if !flat {
+	if price.PricingModel != chargebee.PricingModelFlatFee {
 		item.Quantity = new(max(s.Quantity, 1))
 	}
+	// Without replace_items_list, Chargebee replaces only the plan, and keeps
+	// the addons and charges.
 	request := &chargebee.SubscriptionUpdateForItemsRequest{
 		SubscriptionItems: []*chargebee.SubscriptionUpdateForItemsSubscriptionItem{item},
-		ReplaceItemsList:  new(true),
 	}
 	// Without this, changing the plan ends the trial and charges the customer.
-	if s.TrialEndsAt != nil && s.TrialEndsAt.After(time.Now()) {
-		request.TrialEnd = new(s.TrialEndsAt.Unix())
-	}
+	keepTrial(s, request)
 	for _, option := range options {
 		option(request)
 	}
@@ -52,22 +59,22 @@ func (s *Subscription) Swap(ctx context.Context, plan string, options ...UpdateO
 	return updateSubscription(ctx, s, request, "plan")
 }
 
-func hasFlatFee(ctx context.Context, plan string) (bool, error) {
-	request := &chargebee.ItemPriceRetrieveRequest{Id: plan}
+func retrieveItemPrice(ctx context.Context, id string) (*chargebee.ItemPrice, error) {
+	request := &chargebee.ItemPriceRetrieveRequest{Id: id}
 	request.SetContext(ctx)
 	response, err := From(ctx).Client().ItemPrice.Retrieve(request)
 	if err != nil {
-		return false, fmt.Errorf("cashier: retrieving the Chargebee plan: %w", err)
+		return nil, fmt.Errorf("cashier: retrieving the Chargebee item price %s: %w", id, err)
 	}
 	if response.ItemPrice == nil {
-		return false, errors.New("cashier: Chargebee's response has no item price")
+		return nil, errors.New("cashier: Chargebee's response has no item price")
 	}
 
-	return response.ItemPrice.PricingModel == chargebee.PricingModelFlatFee, nil
+	return response.ItemPrice, nil
 }
 
-// updateSubscription sends a change of the subscription's plan, quantity, or
-// trial, and stores Chargebee's answer.
+// updateSubscription sends a change of the subscription's items or trial, and
+// stores Chargebee's answer.
 func updateSubscription(ctx context.Context, s *Subscription, request *chargebee.SubscriptionUpdateForItemsRequest, what string) error {
 	request.SetContext(ctx)
 	response, err := From(ctx).Client().Subscription.UpdateForItems(s.ChargebeeID, request)

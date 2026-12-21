@@ -22,7 +22,9 @@ Catalog 2.0.
 - `Subscription` has `Valid`, `OnTrial`, `HasExpiredTrial`, `Recurring`, `Cancelled`, `OnGracePeriod`, `Ended`, and `Paused`.
 - Its methods change it in Chargebee: `Cancel`, `CancelAt`, and `CancelNow` cancel it, and `RemoveScheduledCancellation` undoes
   the first two.
-- `Swap` changes the plan, and `UpdateQuantity` the quantity, with `Prorate` or `NoProrate`.
+- `Swap` changes the plan, and `UpdateQuantity` the quantity, with `Prorate` or `NoProrate`. `Swap` keeps the subscription's
+  addons.
+- `AddPrice`, `UpdateItemQuantity`, and `RemovePrice` add, change, and remove addons.
 - `ExtendTrial` and `EndTrial` change a trial.
 - A `subscription_items` table keeps each subscription's plan, addons, and charges. `Subscription.Items`, `FindItem`, and
   `HasPrice` read them. Run `laravel migrate` to create it. Existing subscriptions get their plan straight away, and their

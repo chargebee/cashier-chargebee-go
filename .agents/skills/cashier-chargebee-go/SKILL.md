@@ -197,17 +197,26 @@ Its plan, addons, and charges are in the `subscription_items` table, from the da
 | `subscription.RemoveScheduledCancellation(ctx)` | Undoes that before it ends |
 | `subscription.CancelAt(ctx, at)` | Cancels at a future time. It renews until then. No credit. |
 | `subscription.CancelNow(ctx)` | Ends it now, for good. No credit, and unpaid invoices stay due. |
-| `subscription.Swap(ctx, plan, cashier.Prorate)` | Switches plan now, and may charge now. Undoes a scheduled cancellation. |
+| `subscription.Swap(ctx, plan, cashier.Prorate)` | Switches plan now, and may charge now. Keeps addons. Removes charges and undoes a scheduled cancellation. |
 | `subscription.UpdateQuantity(ctx, 5, cashier.Prorate)` | Changes seats now. Keeps addons, the trial, and a scheduled cancellation. |
+| `subscription.AddPrice(ctx, addon, 1, cashier.Prorate)` | Adds an addon now. `cashier.ErrDuplicatePrice` if it has it. |
+| `subscription.UpdateItemQuantity(ctx, addon, 3, cashier.Prorate)` | Changes an addon's quantity now. The plan's too. |
+| `subscription.RemovePrice(ctx, addon, cashier.Prorate)` | Removes an addon, or a charge not billed yet. Never the plan. |
 | `subscription.ExtendTrial(ctx, until)` | Moves the trial's end, later or sooner |
 | `subscription.EndTrial(ctx)` | Ends the trial and invoices the customer now |
 
 - These are methods on `*cashier.Subscription`. They update both the subscription and its row, without waiting for the webhook.
 - `CancelNow` takes options. `cashier.CreditUnusedTime` gives credit in Chargebee, which isn't a card refund.
   `cashier.InvoiceUnbilledCharges` bills what's pending. Otherwise, the site's settings decide whether that's deleted.
-- `Swap` keeps the trial, and the quantity unless the new plan has a flat fee. It removes addons. Chargebee
-  refuses a plan from another product family.
-- **Choose proration in `Swap` and `UpdateQuantity`.** `cashier.Prorate` charges for the rest of the term now,
+- `Swap` keeps the trial, the addons, and the quantity unless the new plan has a flat fee. Chargebee refuses a plan from
+  another product family, or one that an addon doesn't suit: call `RemovePrice` first. It removes charges, even a setup fee
+  waiting for the trial to end, so warn the user. A monthly addon on a yearly plan is billed for the year.
+- `AddPrice` takes only addons, with a quantity of 1 for a flat fee. `UpdateItemQuantity` and `RemovePrice` return
+  `cashier.ErrSubscriptionItemNotFound` for an item that the subscription doesn't have.
+- `RemovePrice` sends every other item back to Chargebee, because Chargebee can only remove an item that way. It refuses,
+  without changing anything, if another item is billed for a limited number of terms, or is a charge without an event.
+  Then remove the item in Chargebee.
+- **Choose proration in `Swap`, `UpdateQuantity`, and the addon methods.** `cashier.Prorate` charges for the rest of the term now,
   less credit for what's unused. With `cashier.NoProrate`, more seats, or a dearer plan with the same billing period, are free
   until the renewal, and a plan with another period is charged in full. Without either, the site's setting decides.
 - Chargebee refuses any quantity for a flat-fee plan.
@@ -327,10 +336,12 @@ fake.Answer("POST /api/v2/subscriptions/{id}/cancel_for_items", `{"subscription"
 | `updateQuantity()`, `incrementQuantity()` | `subscription.UpdateQuantity`, with the new total, such as `subscription.Quantity+1` |
 | `extendTrial()`, `endTrial()` | `subscription.ExtendTrial`, `subscription.EndTrial` |
 | `resume()` | It un-pauses in PHP. To undo a cancellation, use `subscription.RemoveScheduledCancellation`. |
-| `swap()`, `prorate()`, `noProrate()` | `subscription.Swap`, with `cashier.Prorate` or `cashier.NoProrate` |
+| `swap()`, `prorate()`, `noProrate()` | `subscription.Swap`, with `cashier.Prorate` or `cashier.NoProrate`. It keeps addons. |
+| `addPrice()`, `removePrice()` | `subscription.AddPrice`, `subscription.RemovePrice` |
+| `updateQuantity($qty, $price)` | `subscription.UpdateItemQuantity` |
 | `invoices()`, `upcomingInvoice()`, `downloadInvoice()` | `cashier.Invoices`, `subscription.UpcomingInvoice`, `cashier.InvoicePDFURL` |
 | `billingPortalUrl()` | `cashier.BillingPortalURL` |
 
-**Not in the package:** creating subscriptions without the checkout, pausing, changing addons, coupons on existing subscriptions, managing saved cards, one-time charges, refunds,
+**Not in the package:** creating subscriptions without the checkout, pausing, coupons on existing subscriptions, managing saved cards, one-time charges, refunds,
 usage-based billing, feature access, credit balances, tax options, and guest checkout. Say so, and use the SDK's client
 rather than inventing a method. The webhook updates the `subscriptions` table afterwards.

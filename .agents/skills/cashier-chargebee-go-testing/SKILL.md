@@ -66,6 +66,9 @@ What each call of the package asks Chargebee for:
 | `RemoveScheduledCancellation` | `POST /api/v2/subscriptions/{id}/remove_scheduled_cancellation` | `{"subscription":{...}}` |
 | `UpdateQuantity`, `ExtendTrial`, `EndTrial` | `POST /api/v2/subscriptions/{id}/update_for_items` | `{"subscription":{...}}` |
 | `Swap` | `GET /api/v2/item_prices/{id}`, then `update_for_items` | `{"item_price":{"id":"pro","pricing_model":"flat_fee"}}` |
+| `AddPrice` | `GET /api/v2/item_prices/{id}`, then `update_for_items` | `{"item_price":{"id":"support","item_type":"addon","pricing_model":"per_unit"}}` |
+| `UpdateItemQuantity` | `POST /api/v2/subscriptions/{id}/update_for_items` | `{"subscription":{...}}` |
+| `RemovePrice` | `GET /api/v2/subscriptions/{id}`, then `update_for_items` | The subscription with every item, then without the removed one |
 | `UpcomingInvoice` | `GET /api/v2/subscriptions/{id}/renewal_estimate` | `{"estimate":{"subscription_estimate":{"next_billing_at":...},"invoice_estimate":{"amount_due":...}}}` |
 | `Invoices` | `GET /api/v2/invoices` | `{"list":[{"invoice":{...}}]}` |
 | `InvoicePDFURL` | `GET /api/v2/invoices/{id}`, then `POST /api/v2/invoices/{id}/pdf` | `{"invoice":{"id":"1","customer_id":"cb_ada"}}`, then `{"download":{"download_url":"https://..."}}` |

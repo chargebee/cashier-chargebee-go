@@ -41,7 +41,6 @@ func TestSwappingASubscriptionsPlan(t *testing.T) {
 	want := url.Values{
 		"subscription_items[item_price_id][0]": {"pro"},
 		"subscription_items[quantity][0]":      {"2"},
-		"replace_items_list":                   {"true"},
 	}
 	if got := fake.forms[last]; got.Encode() != want.Encode() {
 		t.Errorf("got %v, want %v", got, want)

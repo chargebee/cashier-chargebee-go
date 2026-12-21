@@ -63,7 +63,9 @@ framework.
 
 - `resume()` un-pauses in PHP, so undoing a cancellation is `Subscription.RemoveScheduledCancellation`.
 - `OnTrial` and `OnGracePeriod` also need a valid status. PHP looks only at the dates.
-- `Subscription.Swap` keeps the trial. PHP's `swap()` ends it.
+- `Subscription.Swap` keeps the trial and the addons. PHP's `swap()` ends the trial, and replaces every price.
+- `Subscription.AddPrice` adds only addons, and `RemovePrice` refuses to remove the plan, as PHP refuses to remove the last
+  price.
 - Subscriptions have no `type`. Checks look at all of the user's.
 - There's no `cashier:create-webhook`. Production webhooks are added in Chargebee, and development uses
   `cashier:listen-webhook`.
@@ -94,6 +96,18 @@ Each of these was seen on a real test site in December 2026. Check again before 
 - Without proration, more seats, or a dearer plan with the same billing period, are free until the next renewal.
 - A trial that's over ignores a new `trial_end`. One that's set to cancel fails with "Billing cycle cannot be lesser than 1".
 - Cancelling now without `unbilled_charges_option` or `credit_option_for_current_term_charges` uses the site's settings.
+- `update_for_items` without `replace_items_list` adds or changes only the items it's given. Given a plan, it replaces the
+  plan, keeps the addons, and removes the charges, including one waiting for an event. It also undoes a scheduled
+  cancellation. Changing or adding an addon keeps the cancellation.
+- An item can only be removed with `replace_items_list`. A quantity of 0 is refused.
+- With `replace_items_list`, a charge sent back with only its ID is **billed again straight away**. Sent with its
+  `charge_on_option=on_event`, `charge_on_event`, and `charge_once`, it isn't, whether it's billed or waiting. An item that's
+  sent back keeps its custom price and the trial. The subscription keeps a scheduled cancellation.
+- An item billed for a limited number of terms wasn't checked: `billing_cycles` might restart if it's sent back, or the item
+  might bill forever if it isn't. `RemovePrice` refuses when the subscription has one.
+- A monthly addon can stay on a yearly plan, and is then billed for the whole year: 12 times its monthly price.
+
+These were checked on a test site in December 2026.
   Subscriptions with a contract term need `contract_term_cancel_option` instead.
 - `renewal_estimate` has no `invoice_estimate` if the subscription won't renew.
 
@@ -144,8 +158,8 @@ Versions follow [semantic versioning](https://semver.org). The first will be a b
 
 ## What's left
 
-**If someone needs it:** the quantity at checkout, coupons on existing subscriptions, invoices older than the latest 24, adding,
-removing, and changing addons on existing subscriptions, quantities of addons at checkout, one-time charges, refunds, managing saved cards,
+**If someone needs it:** the quantity at checkout, coupons on existing subscriptions, invoices older than the latest 24, quantities of
+addons at checkout, one-time charges, refunds, managing saved cards,
 subscribing with a saved card, trials without a subscription, and guest checkout.
 
 **Decided against for now:** usage-based billing, feature access by plan, customer credit balances, and tax options.
